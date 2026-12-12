@@ -188,11 +188,15 @@ flowchart LR
   data back on a schedule, in rotation, and restores a sample of each item;
   boot test starts a VM's newest backup as an isolated copy with no network
   and no host devices, then removes it.
+- **Pause a job without losing its schedule.** A paused job keeps its
+  backup and verify schedules, but neither runs on them until you clear
+  Paused; Run Now still works, and the Dashboard shows it as Paused.
 - **See at a glance whether the server is protected.** The Dashboard's
   Health panel counts jobs, last runs OK, never run and not OK, and warns
-  about what needs you: no schedule, items in no job, a run, verify, check or
+  about what needs you: no schedule, a paused job, items in no job, a run,
+  verify, check or
   prune that did not pass or is overdue. It says all is well only when every
-  job is scheduled and last ran OK, every item is in a job, and every verify,
+  job is scheduled, not paused, and last ran OK, every item is in a job, and every verify,
   check and prune ran on time and passed. Unprotected lists the containers,
   stacks and VMs no job backs up, A to Z with a filter by name, without
   listing shares, which would wake sleeping disks. A job's, destination's or
@@ -301,7 +305,7 @@ The screenshots show invented jobs, shares and servers, not a real one.
 | Jobs: Server Items | Jobs: Shares and Folders |
 |:---:|:---:|
 | ![Jobs, server items](docs/images/gui-jobs.png) | ![Jobs, shares and folders](docs/images/gui-jobs-shares.png) |
-| Containers, stacks, VMs and the boot drive, with schedule, keep rules and verify schedule; a stack's containers are greyed, since the stack backs them up | Shares and folders inside them, each with what is left out |
+| Containers, stacks, VMs and the boot drive, with schedule, keep rules, verify schedule and Paused; a stack's containers are greyed, since the stack backs them up | Shares and folders inside them, each with what is left out |
 
 | Destinations | Settings |
 |:---:|:---:|

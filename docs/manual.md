@@ -195,6 +195,8 @@ are problems:
 - **Jobs whose last run did not finish OK: N.**, **Jobs never run: N.**
 - **Jobs whose last verify did not pass: N.**, **Jobs overdue for a verify:
   N.**
+- **Paused jobs, whose schedules do not run: N.** A paused job's verify is
+  never counted as overdue.
 - **Destinations whose last check did not pass: N.**, **Destinations whose
   last prune did not finish OK: N.**
 - **Destinations with no check scheduled: N.**, **Destinations with no prune
@@ -342,7 +344,8 @@ One row per job with its **Last Run**, **Next Run** and **Last Verify**.
 Under Last Run, the run's status says how long it took (**Under 1 Min**,
 **12 Min** or **3 H**) and how many of its items it finished, as **5 of 6
 Items**. A run that failed shows its error under it. A job that runs only by hand
-shows **Not Scheduled** under Next Run. A job whose verify schedule has
+shows **Not Scheduled** under Next Run, and a paused job shows **Paused**;
+hover over it for what that means. A job whose verify schedule has
 fired twice since its last verify shows **Overdue** under Last Verify; hover
 over it for why. **Run Now** starts the job at once.
 
@@ -470,6 +473,7 @@ under **Item**:
 | **Forget Incomplete Runs After** | A duration such as `168h`. An incomplete run older than this is forgotten once its item has a newer complete one. |
 | **Keep** | The keep rules (below) |
 | **Notify on Success** | Send a notification when a run succeeds too. A failure always notifies. |
+| **Paused** | Stop the job's schedules without losing them. A paused job keeps its Schedule and Verify Schedule, but neither its backup nor its verify runs on them until you clear Paused and save. While Paused is ticked, both schedule fields say *Paused: this schedule does not run until Paused is cleared.* in place of their next runs. **Run Now** still works. A run already going is not stopped. |
 
 Under **Schedule** and **Verify Schedule**, a line says when the schedule
 runs next, such as *Runs next: Nov 16, 02:00 AM · Nov 17, 02:00 AM · Nov
