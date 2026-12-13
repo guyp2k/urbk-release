@@ -427,6 +427,15 @@ setting of its own, and otherwise opens as you last left it. Each row has:
 A guest that is slow to shut down usually says why in its own log; installing
 the QEMU guest agent in the VM gives it a cleaner way to be asked.
 
+To tell whether a VM was started while it was read, urbk reads every `.log`
+in libvirt's VM log folder, `/var/log/libvirt/qemu`. If an entry there ends
+in `.log` but cannot be read as a file, urbk cannot tell, so every VM's
+backup fails, and the error names the entry: "whether ... is started during
+its read cannot be told: <entry> in libvirt's VM log folder ...". A folder
+adds "is not a regular file"; a link to a file that is gone adds "no such
+file or directory". Remove that entry, or rename it so it no longer ends in
+`.log`, and back up again.
+
 **Shares and Folders** lists the server's shares. Tick a whole share, or press
 **Add a Folder** to back up only a folder inside one:
 
