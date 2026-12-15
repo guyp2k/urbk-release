@@ -301,7 +301,10 @@ urbk refuses a mark on an item a job already backs up, on a container whose
 compose stack a job backs up, and on any item while a job file cannot be
 read, since whether a job holds it is then unknown. The line must be visible
 text: a line break, a control character, or an invisible or right-to-left
-override character is refused and named.
+override character is refused and named. The invisible tag characters that
+spell England's, Scotland's and Wales's flags after a black flag are kept,
+so those three flags can be written; anywhere else, a tag character is
+refused and named too.
 
 When the server's containers, stacks or VMs cannot be read, Unprotected says
 which, rather than listing nothing. When the marks cannot be read, it lists
@@ -330,11 +333,17 @@ a block sweeps across it, so a scan with no percent yet never looks stalled.
 A run waiting for a repository another task holds says so, as **Waiting for
 the repository lock,** then whose lock it is and since when; the line goes as
 soon as the lock is free. **Abort**, shown when the task belongs to a run,
-asks first (**Abort run ...? It stops at its next safe point.**), then
-stops it. Every step urbk takes that
-changes the server is written to its journal first, so a container or VM it
-had stopped for the backup is started again, and a restore cut short is put
-back or finished.
+asks first (**Abort run ...? It stops at its next safe point. If it was
+already asked to stop from somewhere else, such as another page or urbk abort,
+this ends it at once.**), then stops it. Once Abort on any page, or urbk
+abort, has asked the run to stop, every page's Abort asks again (**Abort run
+... again? It was already asked to stop, so this ends it at once, wherever it
+is. The next urbk command finishes or undoes what it left half done, or says
+why it cannot.**). Every step urbk takes that changes the server is written
+to its journal first, so the next urbk command starts again a container or VM
+it had stopped for the backup, and puts back or finishes a restore cut short.
+What it cannot settle it leaves as it is, a container it had stopped still
+stopped, and says why; urbk replay tries again.
 
 ### Jobs
 
@@ -430,7 +439,8 @@ the QEMU guest agent in the VM gives it a cleaner way to be asked.
 To tell whether a VM was started while it was read, urbk reads every `.log`
 in libvirt's VM log folder, `/var/log/libvirt/qemu`. If an entry there ends
 in `.log` but cannot be read as a file, urbk cannot tell, so every VM's
-backup fails, and the error names the entry: "whether ... is started during
+backup fails before a running VM is shut down, so the guest keeps running,
+and the error names the entry: "whether ... is started during
 its read cannot be told: <entry> in libvirt's VM log folder ...". A folder
 adds "is not a regular file"; a link to a file that is gone adds "no such
 file or directory". Remove that entry, or rename it so it no longer ends in
