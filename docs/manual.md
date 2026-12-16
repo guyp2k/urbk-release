@@ -783,90 +783,76 @@ Before the next backup to that destination:
    subfolder named for its first two characters, under its own name, and
    check that `sha256sum` on it prints that name. That pack needs nothing
    more.
-3. Otherwise, for a **Local Folder** destination, from a terminal on this
-   server. Type this and press Enter, then type the destination's name or
-   ID, as a failed check names it, or the name or ID of a job that uses
-   it, as a failed verify names it, and press Enter again:
+3. Otherwise, from a terminal on this server, `urbk repair` runs each
+   repair step through the connection urbk sets up for the destination,
+   whatever its type, holding urbk's lock, and prints restic's own output.
+   Put the destination's ID, from its editor, in place of `ID`, and a pack's
+   full ID, as the check step names it, in place of `PACK`. In order:
 
-   ```
-   read -r -p 'Destination or job: ' J
-   ```
+   1. Read every pack back and list every one that is missing or damaged.
+      This changes nothing. Run it even after **Read All Data**, whose error
+      names only the first five:
 
-   Then paste this:
+      ```
+      /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step check
+      ```
 
-   ```
-   unset -f R
-   D=$(php -r '
-     $c = "/boot/config/plugins/urbk"; $x = $argv[1]; $m = [];
-     foreach (glob("$c/destinations/*.json") as $f) {
-       $d = json_decode(file_get_contents($f));
-       if (is_object($d) === false || is_string($d->id ?? null) === false) { continue; }
-       if (($d->id ?? "") === $x || ($d->name ?? "") === $x) { $m[$d->id] = 1; }
-     }
-     foreach (glob("$c/jobs/*.json") as $f) {
-       $j = json_decode(file_get_contents($f));
-       if (is_object($j) === false) { continue; }
-       if (($j->id ?? "") === $x || ($j->name ?? "") === $x) {
-         if (is_string($j->destination ?? null) === false) { fwrite(STDERR, "job $x names no destination\n"); exit(1); }
-         $m[$j->destination] = 1;
-       }
-     }
-     if (count($m) === 0) { fwrite(STDERR, "no destination or job is named $x\n"); exit(1); }
-     if (count($m) > 1) { fwrite(STDERR, "$x names more than one destination: type the destination ID\n"); exit(1); }
-     echo array_key_first($m);
-   ' -- "$J") &&
-   REPO=$(php -r '
-     $d = json_decode((string) @file_get_contents($argv[1]));
-     if (is_object($d) === false) { fwrite(STDERR, "destination $argv[2] has no settings file\n"); exit(1); }
-     $r = is_string($d->repository ?? null) ? $d->repository : "";
-     if (strpos($r, "local:") !== 0 && substr($r, 0, 1) !== "/") { fwrite(STDERR, "destination $argv[2] is not a Local Folder\n"); exit(1); }
-     echo $r;
-   ' -- "/boot/config/plugins/urbk/destinations/$D.json" "$D") &&
-   ls -l "/boot/config/plugins/urbk/secrets/$D/password" &&
-   R() { /usr/local/emhttp/plugins/urbk/bin/restic --no-cache -r "$REPO" --password-file "/boot/config/plugins/urbk/secrets/$D/password" "$@"; } &&
-   echo "destination $D, repository $REPO: R is ready"
-   ```
+   2. If that list names packs that are there but damaged, keep the intact
+      data from them in new packs and remove them, with a `--pack` for each.
+      Skip this when every pack it names does not exist:
 
-   It ends with **R is ready** and the repository. Otherwise it
-   says what is wrong and `R` is not set: a name two destinations or jobs
-   share asks for the destination's ID, from its editor. `R` lasts until
-   the terminal is closed: in a new terminal, do this step again. Then, in
-   order:
+      ```
+      /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step packs --pack PACK
+      ```
 
-   1. `R check --read-data` reads every pack back and lists every one that
-      is missing or damaged, and changes nothing. Run it even after **Read
-      All Data**, whose error names only the first five.
-   2. If that list names packs that are there but damaged, `R repair
-      packs` with their IDs after it keeps the intact data from them in new
-      packs and removes them. Skip this when every pack it names does not
-      exist.
-   3. `R repair index` writes the index again from the packs that are
-      there.
+   3. Write the index again from the packs that are there:
+
+      ```
+      /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step index
+      ```
+
    4. Press **Run Now** on each job that uses the destination, leaving it
       paused: data the missing packs held that is still on this server is
       backed up again. A run backs up and then forgets by the job's keep
       rules; it does not prune or verify.
-   5. `R repair snapshots --forget --dry-run` lists each older backup that
-      still names missing data. When the new backups put back everything
-      the missing packs held, which is usual when the files are still on
-      this server, it ends **no snapshots would be modified**: skip to the
-      last step. Otherwise `R repair snapshots --forget` rewrites each
-      such backup without that data and removes the old one. This cannot
-      be undone, and a rewritten backup restores without the files whose
-      data was lost. The space the removed data held is freed by the next
-      prune, once the **Prune Schedule** is back.
-   6. **Read All Data** in the destination's editor, or `R check
-      --read-data`, which should now find no errors. Then unpause the jobs,
-      and put the destination's **Check Schedule** and **Prune Schedule**
-      back.
+   5. List each older backup that still names missing data:
 
-   A check that finds errors can leave restic's lock behind. When `R`
+      ```
+      /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step snapshots-dry-run
+      ```
+
+      When the new backups put back everything the missing packs held,
+      which is usual when the files are still on this server, it ends **no
+      snapshots would be modified**: skip to the last step. Otherwise
+      rewrite each such backup without that data and remove the old one:
+
+      ```
+      /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step snapshots
+      ```
+
+      This cannot be undone, and a rewritten backup restores without the
+      files whose data was lost. The space the removed data held is freed
+      by the next prune, once the **Prune Schedule** is back.
+   6. **Read All Data** in the destination's editor, or the check step
+      again, which should now find no errors. Then unpause the jobs, and
+      put the destination's **Check Schedule** and **Prune Schedule** back.
+
+   A check that finds errors can leave restic's lock behind. When a step
    says the repository is locked by a process that is no longer running,
-   `R unlock` removes the locks whose process is gone and leaves a running
-   task's lock alone; see [Locks](#locks).
+   the unlock step removes the locks whose process is gone and leaves a
+   running task's lock alone; see [Locks](#locks):
 
-   `R find --pack` with a pack's ID lists the backed-up files that used
-   it. A container's or VM's files are listed under
+   ```
+   /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step unlock
+   ```
+
+   The find step lists the backed-up files that used a pack:
+
+   ```
+   /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step find --pack PACK
+   ```
+
+   A container's or VM's files are listed under
    `/run/urbk/stage/<hex>/`, where `<hex>` is the item's name written in
    hexadecimal, which this prints, such as `container:Plex`:
 
@@ -878,14 +864,6 @@ Before the next backup to that destination:
    whose name is too long to write out: it is the start of the name's
    SHA-256, which `php -r 'echo substr(hash("sha256", $argv[1]), 0, 32), "\n";' 'container:NAME'`
    prints for a name you suspect.
-
-   For any other type, restic also needs the connection urbk sets up on
-   each run, which these commands do not give it. **Read All Data** shows
-   whether a repository is damaged and, after a repair, whether any damage
-   is left, naming the first five problems; restic's own `check
-   --read-data` lists them all. Keep
-   the jobs paused and both schedules empty while you repair it with
-   restic as its documentation for that kind of repository says.
 
 ### Jobs In This Repository
 
@@ -1483,6 +1461,7 @@ result as JSON.
 | `boot-test` | Boot-tests a VM's newest complete backup on demand. |
 | `check` | Runs restic check on a destination's repository metadata, under urbk's lock, and alerts through Unraid's notify when it fails. |
 | `prune` | Removes the data no backup uses any more from a destination's repository, under urbk's lock, and alerts when it fails. It first forgets the step snapshots of share reads no job on the destination holds any more, once they are 7 days old. |
+| `repair` | Runs one restic step that repairs a damaged repository, through the connection urbk sets up for the destination, under urbk's lock: see [When a check or verify finds damage](#when-a-check-or-verify-finds-damage). |
 | `forget` | Applies a job's keep rules to each item's backups in a repository. |
 | `forget-point` | Deletes chosen backups by hand. |
 
