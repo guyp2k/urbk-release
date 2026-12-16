@@ -34,6 +34,7 @@ Names in **bold** are what the page shows, word for word.
    - [The other settings](#the-other-settings)
    - [Creating it, and the recovery sheet](#creating-it-and-the-recovery-sheet)
    - [Checking a destination](#checking-a-destination)
+   - [When a check or verify finds damage](#when-a-check-or-verify-finds-damage)
    - [Jobs In This Repository](#jobs-in-this-repository)
    - [Locks](#locks)
    - [Deleting a destination](#deleting-a-destination)
@@ -356,7 +357,8 @@ Items**. A run that failed shows its error under it. A job that runs only by han
 shows **Not Scheduled** under Next Run, and a paused job shows **Paused**;
 hover over it for what that means. A job whose verify schedule has
 fired twice since its last verify shows **Overdue** under Last Verify; hover
-over it for why. **Run Now** starts the job at once.
+over it for why. A verify that found damage shows **What To Do About
+Damage** under its error, which opens [When a check or verify finds damage](#when-a-check-or-verify-finds-damage). **Run Now** starts the job at once.
 
 A job's name opens it on the Jobs tab, with its settings showing, and the
 destination named under it opens that destination on the Destinations tab.
@@ -375,7 +377,9 @@ One row per destination with its **Last Check** and **Last Prune**, and an
 is overdue also shows **Overdue** under Last Check or Last Prune. Hovering
 over No Prune Scheduled says that forgotten backups free no space until a
 prune runs; hovering over an overdue note says its schedule has fired twice
-since it last ran. **Check Now** checks the destination's repository at once.
+since it last ran. A check that found damage shows **What To Do About
+Damage** under its error, which opens [When a check or verify finds damage](#when-a-check-or-verify-finds-damage). **Check Now** checks the
+destination's repository at once.
 A destination's name opens it on the Destinations tab.
 
 **Delete Selected** deletes the ticked destinations. Their repositories and
@@ -387,7 +391,8 @@ password files are kept, and a destination a job still uses is not deleted.
 
 The five latest runs and tasks: **Subject**, **Task**, when it **Started**, and its
 **Status**. A long error shows three lines and **More**, which opens the rest
-in place and turns into **Less**. A run's name opens its details on the
+in place and turns into **Less**. A check or verify that found damage also
+shows **What To Do About Damage**. A run's name opens its details on the
 Logs tab. **Open Logs** goes to the Logs tab, which has every record and its
 details.
 
@@ -580,6 +585,11 @@ backed up into themselves. To keep an off-site copy of it:
    not laid out as one*, the warning
    says why or quotes the name exactly as typed, so a stray space or a
    wrong folder shows.
+6. **Keep the other tool's password off the server.** The copy stays
+   encrypted with the other tool's own restic password. urbk never holds
+   that password, and this destination's recovery sheet does not carry it,
+   so without it the copy cannot be opened. Keep it somewhere that does not
+   depend on this server, for example beside the recovery sheet.
 
 A save from an editor opened before the job was changed somewhere else,
 such as from the command line, is refused and nothing is written. It says
@@ -726,6 +736,156 @@ shows how it went. It is greyed while the editor holds unsaved changes:
 **Save the destination first: a check runs its saved settings, not these
 edits.** A check reads the repository's structure; a verify, set per job,
 reads the backups' data back.
+
+**Read All Data**, beside it, runs restic check and also reads every pack of
+the repository back in full, after asking: it takes as long as downloading
+the whole repository, may be charged as downloads from a cloud destination,
+and every backup on this server waits until it ends. urbk stops a read still
+running after 24 hours, and it then has no verdict. Use it to learn whether a
+repository is damaged and how badly: its error counts the problems and names
+the first five. It is greyed with unsaved changes, as Check Now is.
+
+### When a check or verify finds damage
+
+A check or verify whose error says the repository contains errors, such as
+`pack ... does not exist`, has found damage: the repository's index names
+data that is not on the destination, or that does not read back as it was
+written. The Dashboard and the Logs tab show **What To Do About Damage**
+under such an error, which opens this section. urbk changes a repository
+only through restic: backups add to it, and forget and prune remove only
+data no remaining backup uses. Data a backup still uses goes missing from
+outside: the destination's disk or
+filesystem, a tool that cleans up or syncs that folder, another program
+writing to the repository, or a network destination that accepted a write
+and did not keep it. A sync tool may copy a repository folder elsewhere only
+one way, from this server: in Syncthing, **Send Only** here and **Receive
+Only** on every other device, with no ignore patterns. Never run restic
+against such a copy.
+
+The backups that do not use the damaged data still restore.
+
+Before the next backup to that destination:
+
+1. Pause every job that uses it, and stop anything else that writes to the
+   repository, such as another server or program. In the destination's
+   editor, note its **Check Schedule** and **Prune Schedule**, empty both
+   and save. Wait until **Running Now** on the Dashboard is empty, and copy
+   the repository folder somewhere safe if there is room. Then, for any
+   destination type, **Read All Data** in its editor reads every pack back
+   and shows how badly the repository is damaged: its error counts the
+   problems and names the first five. It takes as long as downloading the
+   whole repository and may be charged as downloads from a cloud
+   destination.
+2. A pack's file name is the SHA-256 of its contents. If a copy of a missing
+   pack is anywhere else, such as another copy of the folder or a sync tool's
+   old versions, put it back under the repository's `data` folder (for a
+   repository written `local:/path`, the folder is `/path`), in the
+   subfolder named for its first two characters, under its own name, and
+   check that `sha256sum` on it prints that name. That pack needs nothing
+   more.
+3. Otherwise, for a **Local Folder** destination, from a terminal on this
+   server. Type this and press Enter, then type the destination's name or
+   ID, as a failed check names it, or the name or ID of a job that uses
+   it, as a failed verify names it, and press Enter again:
+
+   ```
+   read -r -p 'Destination or job: ' J
+   ```
+
+   Then paste this:
+
+   ```
+   unset -f R
+   D=$(php -r '
+     $c = "/boot/config/plugins/urbk"; $x = $argv[1]; $m = [];
+     foreach (glob("$c/destinations/*.json") as $f) {
+       $d = json_decode(file_get_contents($f));
+       if (is_object($d) === false || is_string($d->id ?? null) === false) { continue; }
+       if (($d->id ?? "") === $x || ($d->name ?? "") === $x) { $m[$d->id] = 1; }
+     }
+     foreach (glob("$c/jobs/*.json") as $f) {
+       $j = json_decode(file_get_contents($f));
+       if (is_object($j) === false) { continue; }
+       if (($j->id ?? "") === $x || ($j->name ?? "") === $x) {
+         if (is_string($j->destination ?? null) === false) { fwrite(STDERR, "job $x names no destination\n"); exit(1); }
+         $m[$j->destination] = 1;
+       }
+     }
+     if (count($m) === 0) { fwrite(STDERR, "no destination or job is named $x\n"); exit(1); }
+     if (count($m) > 1) { fwrite(STDERR, "$x names more than one destination: type the destination ID\n"); exit(1); }
+     echo array_key_first($m);
+   ' -- "$J") &&
+   REPO=$(php -r '
+     $d = json_decode((string) @file_get_contents($argv[1]));
+     if (is_object($d) === false) { fwrite(STDERR, "destination $argv[2] has no settings file\n"); exit(1); }
+     $r = is_string($d->repository ?? null) ? $d->repository : "";
+     if (strpos($r, "local:") !== 0 && substr($r, 0, 1) !== "/") { fwrite(STDERR, "destination $argv[2] is not a Local Folder\n"); exit(1); }
+     echo $r;
+   ' -- "/boot/config/plugins/urbk/destinations/$D.json" "$D") &&
+   ls -l "/boot/config/plugins/urbk/secrets/$D/password" &&
+   R() { /usr/local/emhttp/plugins/urbk/bin/restic --no-cache -r "$REPO" --password-file "/boot/config/plugins/urbk/secrets/$D/password" "$@"; } &&
+   echo "destination $D, repository $REPO: R is ready"
+   ```
+
+   It ends with **R is ready** and the repository. Otherwise it
+   says what is wrong and `R` is not set: a name two destinations or jobs
+   share asks for the destination's ID, from its editor. `R` lasts until
+   the terminal is closed: in a new terminal, do this step again. Then, in
+   order:
+
+   1. `R check --read-data` reads every pack back and lists every one that
+      is missing or damaged, and changes nothing. Run it even after **Read
+      All Data**, whose error names only the first five.
+   2. If that list names packs that are there but damaged, `R repair
+      packs` with their IDs after it keeps the intact data from them in new
+      packs and removes them. Skip this when every pack it names does not
+      exist.
+   3. `R repair index` writes the index again from the packs that are
+      there.
+   4. Press **Run Now** on each job that uses the destination, leaving it
+      paused: data the missing packs held that is still on this server is
+      backed up again. A run backs up and then forgets by the job's keep
+      rules; it does not prune or verify.
+   5. `R repair snapshots --forget --dry-run` lists each older backup that
+      still names missing data. When the new backups put back everything
+      the missing packs held, which is usual when the files are still on
+      this server, it ends **no snapshots would be modified**: skip to the
+      last step. Otherwise `R repair snapshots --forget` rewrites each
+      such backup without that data and removes the old one. This cannot
+      be undone, and a rewritten backup restores without the files whose
+      data was lost. The space the removed data held is freed by the next
+      prune, once the **Prune Schedule** is back.
+   6. **Read All Data** in the destination's editor, or `R check
+      --read-data`, which should now find no errors. Then unpause the jobs,
+      and put the destination's **Check Schedule** and **Prune Schedule**
+      back.
+
+   A check that finds errors can leave restic's lock behind. When `R`
+   says the repository is locked by a process that is no longer running,
+   `R unlock` removes the locks whose process is gone and leaves a running
+   task's lock alone; see [Locks](#locks).
+
+   `R find --pack` with a pack's ID lists the backed-up files that used
+   it. A container's or VM's files are listed under
+   `/run/urbk/stage/<hex>/`, where `<hex>` is the item's name written in
+   hexadecimal, which this prints, such as `container:Plex`:
+
+   ```
+   php -r 'echo hex2bin($argv[1]), "\n";' <hex>
+   ```
+
+   A `<hex>` of exactly 32 digits that prints nonsense belongs to an item
+   whose name is too long to write out: it is the start of the name's
+   SHA-256, which `php -r 'echo substr(hash("sha256", $argv[1]), 0, 32), "\n";' 'container:NAME'`
+   prints for a name you suspect.
+
+   For any other type, restic also needs the connection urbk sets up on
+   each run, which these commands do not give it. **Read All Data** shows
+   whether a repository is damaged and, after a repair, whether any damage
+   is left, naming the first five problems; restic's own `check
+   --read-data` lists them all. Keep
+   the jobs paused and both schedules empty while you repair it with
+   restic as its documentation for that kind of repository says.
 
 ### Jobs In This Repository
 
@@ -1002,7 +1162,9 @@ characters of its **Run** id, its **Task** (**Backup**, **Check**,
 **Prune**, **Verify**, **Boot Test**, **Restore**, **Batch Restore**,
 **Delete Backup** or **Delete Backups**), its **Subject**, its **Status**,
 and how long it took under **Duration**. A failure shows its error under the
-status, three lines with **More** when it is long.
+status, three lines with **More** when it is long, and a check or verify that
+found damage adds **What To Do About Damage**, which opens
+[When a check or verify finds damage](#when-a-check-or-verify-finds-damage).
 
 Three lists above the table narrow it: **All Tasks**, **All Jobs and
 Destinations** and **All Statuses** each pick one task, subject or status
@@ -1025,11 +1187,14 @@ job or subject and the run id, its status, when it **Started** and
 **Finished**, and its **Duration**. When it failed, its error is shown in
 full. A failure urbk refused for a known reason, such as a claim on the
 destination, reads as a short sentence instead, with urbk's whole message
-when you point at it.
+when you point at it. A check or verify that found damage ends with **What
+To Do About Damage**.
 
 A run that waited for a repository lock says so in amber, once per wait:
-*Waited 2 min for the repository lock (forget), held by ...*, naming the
-restic command that waited and who held the lock.
+*Waited 2 min for the repository lock (forget), held by …*, naming the
+restic command that waited and who held the lock. When the record does not
+say how long the wait was, it reads *Waited an unknown time for the
+repository lock (forget), held by …*.
 
 For a backup run, a table lists each **Item**, its **Status** and its
 **Consistency**. Under an item's status:
@@ -1044,14 +1209,19 @@ For a backup run, a table lists each **Item**, its **Status** and its
   shutdown wait.* says a VM was forced off because its job's **Force Off If
   Still Running** is ticked, so that backup of it is crash consistent; point
   at it for why, and what may let it shut down in time;
-- in amber, each warning the item was kept despite, such as a restic
-  repository in the share left out, files that could not be read, the mover
-  starting during the read, a repository the item's options name that stays
-  out and why, a container's folder in the share whose own item no job
-  holds, so it was read live, or a step that takes longer than the shortest
-  gap between this server's scheduled tasks. The first five are shown, then how many more **Download Record**
-  holds. An item can read **Complete**, and the run **OK**, while a warning
-  says something was left out, so read them;
+- in amber, each warning the item was kept despite, such as:
+  - a restic repository in the share left out;
+  - files that could not be read;
+  - the mover starting during the read;
+  - a repository the item's options name that stays out, and why;
+  - a container's folder in the share whose own item no job holds, so it
+    was read live;
+  - a step that takes longer than the shortest gap between this server's
+    scheduled tasks.
+
+  The first five are shown, then how many more **Download Record** holds.
+  An item can read **Complete**, and the run **OK**, while a warning says
+  something was left out, so read them;
 - an item that failed, or that a stop interrupted, shows its error.
 
 Below the table, in amber, is anything the run itself had to say, such as
@@ -1332,11 +1502,20 @@ result as JSON.
 
 | Command | What it does |
 |---|---|
-| `job` | `save` saves a job read as JSON once it passes every check a run makes of it; `show` prints one; `delete` deletes one, and with `--with-backups` also deletes its backups; `confirm-estimate` records the size estimate a share job's first run to a remote destination waits for. |
-| `destination` | `create` makes a destination and its repository, and `attach` one from a repository already at its location; `save`, `show` and `delete`; `sheet` prints the recovery sheet and `confirm` takes its password typed back; `jobs` lists the jobs the repository holds backups of; `locks` and `unlock` list and remove restic's locks; `s3-prepare`, `smb-prepare`, `rclone-prepare`, `rclone-folders`, `ssh-prepare` and `ssh-trust` set up a remote destination's credentials before it is created. |
+| `job` | `save` saves a job read as JSON once it passes every check a run makes of it; `show` prints one, with its file's `revision`; `delete` deletes one, and with `--with-backups` also deletes its backups; `confirm-estimate` records the size estimate a share job's first run to a remote destination waits for. |
+| `destination` | `create` makes a destination and its repository, and `attach` one from a repository already at its location; `save`, `show` (with its file's `revision`) and `delete`; `sheet` prints the recovery sheet and `confirm` takes its password typed back; `jobs` lists the jobs the repository holds backups of; `locks` and `unlock` list and remove restic's locks; `s3-prepare`, `smb-prepare`, `rclone-prepare`, `rclone-folders`, `ssh-prepare` and `ssh-trust` set up a remote destination's credentials before it is created. |
 | `elsewhere` | Lists, marks or unmarks what is backed up by something other than urbk. |
 | `schedule` | Writes urbk's cron file from the job and destination files and applies it. |
 | `init` | Creates a restic repository. |
+
+`job save` and `destination save` take `--expect REV`, the `revision` that
+`show` printed: 64 lowercase hex digits. `job save --new` never takes it.
+With it, the save is refused, and nothing written, when the file changed
+since: *job nightly changed since it was opened, so it was not saved: open
+it again to see the change, then make yours*. When the file was deleted
+since, the refusal says it *was deleted since it was opened, so it was not
+saved*. This is how the editors on the page keep a save from writing over
+a change made somewhere else.
 
 ### Used by urbk itself
 
