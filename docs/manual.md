@@ -1080,7 +1080,10 @@ Clicking a share's backup opens **Restore Files**:
      every file, uncounted, when it has more than 5,000 entries to write from
      one pool or disk, writes an entry whose name holds a line break or
      another character restic's pattern files cannot hold, or writes under a
-     folder that is a link or a file on the live share.
+     folder that is a link or a file on the live share. Where the live share
+     has a file or a link at a path the backup holds as a folder, the
+     restore removes it and puts the backup's folder there, and **Preview**
+     counts it among the entries it writes over.
 
 Restoring into a new folder first is the safe way.
 
