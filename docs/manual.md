@@ -37,17 +37,20 @@ Names in **bold** are what the page shows, word for word.
    - [When a check or verify finds damage](#when-a-check-or-verify-finds-damage)
    - [Jobs In This Repository](#jobs-in-this-repository)
    - [Locks](#locks)
+   - [Credentials](#credentials)
    - [Deleting a destination](#deleting-a-destination)
 5. [Backups](#5-backups)
    - [Finding a backup](#finding-a-backup)
    - [Picking where](#picking-where)
    - [Restoring a container, stack or VM](#restoring-a-container-stack-or-vm)
+   - [Searching a backup](#searching-a-backup)
    - [Restoring several items of one run](#restoring-several-items-of-one-run)
    - [Restoring files from a share](#restoring-files-from-a-share)
    - [Looking through a backup](#looking-through-a-backup)
    - [Restoring the boot drive](#restoring-the-boot-drive)
    - [Staging chosen files of a container, stack or VM](#staging-chosen-files-of-a-container-stack-or-vm)
    - [Staging a VM disk](#staging-a-vm-disk)
+   - [Staging a VM's definition](#staging-a-vms-definition)
    - [Deleting backups](#deleting-backups)
    - [Recent Restores](#recent-restores)
    - [Previous Copies](#previous-copies)
@@ -340,25 +343,28 @@ is not on this server any more, until you unmark it.
 
 ![Running Now: a long share backup on its step, with Abort](images/manual-running.png)
 
-What urbk is doing this minute: the task, the item it is on, since when, and
-for a long share backup the step it is on and how much it has backed up so
-far. A spinner turns before the task, and the bar under it moves: once
-restic gives a percent, stripes slide along the filled part, and before that
-a block sweeps across it, so a scan with no percent yet never looks stalled.
-A run waiting for a repository another task holds says so, as **Waiting for
-the repository lock,** then whose lock it is and since when; the line goes as
-soon as the lock is free. **Abort**, shown when the task belongs to a run,
-asks first (**Abort run ...? It stops at its next safe point. If it was
-already asked to stop from somewhere else, such as another page or urbk abort,
-this ends it at once.**), then stops it. Once Abort on any page, or urbk
-abort, has asked the run to stop, every page's Abort asks again (**Abort run
-... again? It was already asked to stop, so this ends it at once, wherever it
-is. The next urbk command finishes or undoes what it left half done, or says
-why it cannot.**). Every step urbk takes that changes the server is written
-to its journal first, so the next urbk command starts again a container or VM
-it had stopped for the backup, and puts back or finishes a restore cut short.
-What it cannot settle it leaves as it is, a container it had stopped still
-stopped, and says why; urbk replay tries again.
+What urbk is doing this minute: the task, the item it is on, since when, how
+long it has run (**Running for 2.1 H**), and for a long share backup the step
+it is on and how much it has backed up so far. A prune, also one that a delete
+of backups ends with, says what it is doing and for how long, as **Repacking
+the Data Still in Use: 48 Min**. restic gives no percent for a check or a
+prune, so neither shows one. A spinner turns before the task, and the bar
+under it moves: once restic gives a percent, stripes slide along the filled
+part, and before that a block sweeps across it, so a scan with no percent yet
+never looks stalled. A run waiting for a repository another task holds says
+so, as **Waiting for the repository lock,** then whose lock it is and since
+when; the line goes as soon as the lock is free. **Abort**, shown when the
+task belongs to a run, asks first (**Abort run ...? It stops at its next safe
+point. If it was already asked to stop from somewhere else, such as another
+page or urbk abort, this ends it at once.**), then stops it. Once Abort on any
+page, or urbk abort, has asked the run to stop, every page's Abort asks again
+(**Abort run ... again? It was already asked to stop, so this ends it at once,
+wherever it is. The next urbk command finishes or undoes what it left half
+done, or says why it cannot.**). Every step urbk takes that changes the server
+is written to its journal first, so the next urbk command starts again a
+container or VM it had stopped for the backup, and puts back or finishes a
+restore cut short. What it cannot settle it leaves as it is, a container it
+had stopped still stopped, and says why; urbk replay tries again.
 
 ### Jobs
 
@@ -436,6 +442,21 @@ and the **Boot Drive**, as urbk finds them; tick the ones the job backs up. A
 container that belongs to a compose stack is greyed: the stack backs it up
 whole, so pick the stack instead. Point at any greyed item to see why it
 cannot be picked.
+
+A project you started with `docker compose` in a terminal, not through
+compose.manager, is listed under **Compose Stacks** by its project name. Its
+backup holds the whole folder you started it from, with what its services
+mount. That folder, and any compose or env file you started it with from
+elsewhere, must be inside the appdata location, or the project cannot be
+backed up. A file its compose files name outside that folder, such as an
+`env_file`, is not in the backup. urbk finds the project by its containers, so
+leave them stopped rather than take it down: after `docker compose down` it is
+not listed, and a job that holds it fails it. A project with a container that
+has an Unraid template is not listed as a stack; its containers are items of
+their own. Nor is one with the name or folder of a compose.manager stack. One
+whose compose files urbk cannot read, as when a container manager started it
+from a path inside its own container, is listed and says so, but cannot be
+backed up.
 
 A running VM is shut down for its backup and started again afterwards.
 **VM Shutdown** lists each VM the job holds, one row each. It opens folded,
@@ -662,7 +683,9 @@ Each type asks for where the repository is:
 - **SFTP Server**: **Host**, **Port**, **User** and **Path**.
 - **Amazon S3**, **Backblaze B2** and **Other S3-Compatible**: a **Region** or
   **Endpoint**, **Bucket**, **Prefix**, **Access Key ID** and **Secret Access
-  Key**.
+  Key**. **Other S3-Compatible** takes a **Region** too, only for a store that
+  needs one: leave it empty unless the store's own pages name a region to
+  use, such as `us-east-1`.
 - **SMB Share**: **Host**, **Share**, **Path**, **User Name**, **Password**
   and **Domain**.
 - **NFS Export**: **Host** and **Export Path**.
@@ -729,6 +752,7 @@ The editor also says what each kind needs to work:
 |---|---|
 | **Name** | What the destination is called on every page |
 | **Destination ID** | Its id in urbk's files and commands |
+| **Region** | Shown for an S3 destination that already names one, or whose endpoint is not an Amazon S3 or Backblaze B2 one urbk reads the region from (Amazon's China endpoints are not): the region's code, such as `us-east-1`, when the store needs one. Empty is none. |
 | **Check Schedule** | When to run restic check on the repository, in cron form. Empty checks it only by hand. |
 | **Prune Schedule** | When to prune the repository and free the space forgotten backups held. Empty prunes it only by hand. |
 | **Upload Limit (KiB/s)**, **Download Limit (KiB/s)** | Whole KiB per second, for every task on this destination. Empty is no limit. |
@@ -929,6 +953,29 @@ task on this server still holds the repository, or when whose the locks are
 is unknown. A lock taken in the last 30 minutes is said to be possibly still
 running.
 
+### Credentials
+
+![Credentials: the fields for new keys, and Replace Credentials](images/manual-destination-credentials.png)
+
+For an S3, SMB or rclone destination, **Replace Credentials** gives it new
+keys, a new user and password, or a new rclone config, as after you rotate a
+key, change a share's password or sign in to a drive again. What is stored is
+never shown.
+
+urbk waits up to a minute for a running task, then opens the repository with
+the new credentials, and gives up after 5 minutes in all. Press the button
+again once a long backup has ended. The new ones replace the old ones only
+when the repository opens; otherwise the old ones stay, the message says why,
+and what you typed stays in the form so you can correct it. If the answer is
+lost on the way, the message says that whether they were replaced is unknown;
+replacing them again is safe. Opening the repository shows that the
+credentials can read it, not that they can write to it.
+
+An SMB or rclone destination being browsed refuses, and keeps the old ones,
+until the browsing ends. An SFTP destination's key is its own, and an NFS or
+local one needs none, so those show no **Credentials**; nor does one whose
+password file is missing or cannot be used, which the editor says.
+
 ### Deleting a destination
 
 **Delete Destination** deletes the destination after asking. Its repository
@@ -966,6 +1013,7 @@ each backup are:
 
 - **Browse…** to look through what the backup holds;
 - **Stage Disk…** for a VM, to stage one of its disks as an image;
+- **Stage Definition…** for a VM, to stage its XML;
 - **Delete…** to delete that backup.
 
 When another task holds the repository, Restore Points says so instead of
@@ -978,6 +1026,10 @@ Wherever urbk writes a restore or a staged copy, **Location** picks a place on
 this server, such as a pool, a user share, an external drive or an array
 disk, depending on what is being restored, or **Other (Type a Path)** to type
 one. **Folder** then picks a folder already there or **The Location Itself**.
+A folder picked that has folders in it shows them under **Folder Inside It**,
+one level at a time; leave that at **The Folder Itself** to use the folder
+picked. Hidden folders and links are not listed; **Other (Type a Path)** takes
+a folder's full path.
 A share restore into a folder cannot pick a pool (**The mover could move
 files of a restore written to a pool while it runs, so pick the share under
 User Shares.**), and staging cannot pick a pool or an array disk itself,
@@ -993,7 +1045,8 @@ when the backup was taken, and says what the restore does:
   backup's; the live appdata is kept beside it, and a removed container is
   recreated from its template.**
 - A compose stack: **The stack's services are stopped and its folder and
-  pieces are swapped for the backup's; the live ones are kept beside them.**
+  pieces are swapped for the backup's; the live ones are kept beside them. A
+  removed stack is put back from the backup and brought up.**
 - A VM: **The VM is shut down and its disks, NVRAM and TPM state are swapped
   for the backup's; the live ones are kept beside them.**
 
@@ -1007,14 +1060,61 @@ second:
 - **Keep the Images It Runs Now**: restore onto the images running now when
   they differ from those at backup time, rather than refusing.
 
+Once a stack is restored, when its restored compose files differ from the
+ones its services were started with, or when a service that ran at backup time
+has no container, urbk brings it up on those files, with compose.manager's own
+settings for the stack. It brings up the services that ran at backup time, and no
+service just because another depends on it, and never pulls or builds an image
+for that. When an image the restored files name is not on the server, or is
+another one than the backup recorded (with Keep the Images It Runs Now, than
+the service runs now; a service with no container is still checked against the
+recorded one), when the backup recorded no image for a service (as an older
+backup may not), or when it cannot read the restored files, it brings nothing
+up and says why. Check the images, then bring the stack up yourself with Compose
+Up in compose.manager. If the bring-up itself fails, the restore stays done and
+says so; bring the stack up the same way.
+
+A project you started with `docker compose` outside compose.manager is restored
+like any stack. urbk brings it up with `docker compose` and the files you
+started it with, and where this chapter says to bring a stack up in
+compose.manager, run the `docker compose` command the restore's message gives.
+When the project's folder was left as it is, because another item uses it too,
+and a compose or env file in it has changed since the backup, urbk does not
+bring the project up and says so. A variable you set only in the shell you started the
+project from is not in the backup: keep it in an env file. After
+`docker compose down` it is restored by its name, as a stack removed from
+compose.manager is (below), but its folder goes back where it was, not into
+compose.manager's projects folder, and nothing is added to compose.manager. A
+folder still there is kept beside the restored one. When urbk refuses the
+restore because it cannot read the project's compose files, take the project
+down that way first, with `docker compose -p <project> down`.
+
+A stack removed from compose.manager can be restored the same way, from its
+backups under **Restore**: its folder comes back in compose.manager's projects
+folder with its compose files and settings, its data is put back, and it is
+brought up as above. The restore is refused, before anything is touched, when
+a folder of that name is in the projects folder again, or when another stack
+or container here uses its compose project name; remove or rename that one
+first.
+
+A container, stack or VM that was removed is put back only where nothing on
+the server uses its folders now. The restore is refused, naming what does,
+when a container, stack or VM here, running or not, uses one of them, or a
+folder or file inside one. It is refused too when urbk cannot tell, as when a
+stack's compose files cannot be read or Docker is off, and says why: settle
+that, or remove the stack if you no longer use it, and restore again.
+
 Under **What This Restore Puts Back**, the panel lists what the restore would
 do, read from the backup by the same checks the restore makes, without
 touching anything: the run it restores from, each piece under **Put Back At**
 with where the live copy would be kept under **Live Copy Kept As**, and what
 it would leave out and why. It says when it was read; the restore checks it
 all again when it starts. For a removed container it names the image it is
-recreated from, and for a stack which services it starts again. Ticking a
-choice lists it again.
+recreated from, and for a stack which services it starts again, which have no
+container now and which compose files differ. Those are what the bring-up
+above takes up; whether the images check out is known only when the restore
+runs, so the plan says on what condition, not whether. Ticking a choice lists
+it again.
 
 - **In amber, asking again every 20 seconds:** another task holds the
   repository for itself, or a run is still going.
@@ -1023,6 +1123,59 @@ choice lists it again.
   finishing them changes what the restore finds (**Restore** finishes them
   first), and a run whose liveness is unknown or whose journal cannot be
   read.
+
+**A folder that is not on this server.** A container, stack or VM removed from
+this server may have kept its pieces in a folder that is gone. urbk makes that
+folder again when it was in a share's folder that is still on the same pool or
+array disk, with the owner and permissions of the folder it goes in. Docker
+makes a Docker volume that is gone. A restore that fails removes again what it
+made, unless something is in it.
+
+When the pool itself is gone or not mounted, or the share has no folder on it,
+as after a server was rebuilt with other pools, the plan is refused, in red,
+naming that folder, and under **Map a Folder That Is Not Here** the panel asks
+for the **Folder That Takes Its Place**: pick it on a pool or array disk, or
+type its full path. A user share is greyed, with why on hover. **Map Folder**
+reads the plan again with every piece in or under the old folder put at the
+same place under the new one. Another folder that is gone is asked for the
+same way.
+
+Two refusals say what to do first instead: a ZFS dataset that goes where the
+folder was is not mounted, so mount it, and Docker still lists a volume whose
+folder is gone, so remove that volume with `docker volume rm`. Then restore
+again.
+
+The mapped folders are listed under **Mapped Folders**, **Backed Up At** and
+**Restored At**, each with **Remove**, which reads the plan again without it.
+The plan says the template or the stack's override file is written, or the VM
+defined, with the mapped folders, lists each path it moves, and shows the file
+itself under **Show the Rewritten File**. **Restore** uses the same mappings.
+
+A stack's compose file is put back as it was backed up. The mounts that move
+get their new place in its override file, `docker-compose.override.yml`, with
+any variable in them filled in, so change those mounts there from then on. When
+the stack had an override file, what it says stays in it, though without its
+comments, and the original is kept beside it as
+`docker-compose.override.yml.before-mapping`; mapping the stack again later
+keeps that first one.
+Five kinds of stack are refused, with why; make the old folder again and
+restore those without a mapping:
+
+- one that names the old folder anywhere but as a mount, such as in an
+  environment variable or an env file of one of its services;
+- one whose override file uses `!reset` or `!override`, which would be lost;
+- one whose compose file, or an env file it reads, is outside its folder in
+  compose.manager or not in the backup;
+- one whose containers had a mount its compose files no longer give them, such
+  as when they were edited and the stack was not brought up again;
+- a project started outside compose.manager.
+
+A mapped piece goes only where nothing is yet: when anything is at its mapped
+place, the plan is refused, and so is the restore if something appears there
+while the pieces are staged; nothing there is set aside. When the container
+cannot be recreated afterwards, its pieces stay at the mapped places, and the
+error names them: move them out of the way before restoring again. The boot
+drive and share items take no mapping.
 
 **Restore** asks once more, naming the item and the backup, and starts it.
 The panel follows the restore until it ends and says how it went: for a
@@ -1035,6 +1188,23 @@ killed, cut short by a restart, or could not write how it ended ends as
 
 When a task holds urbk's lock, Restore is greyed and the panel names the
 task; when it belongs to a run, **Abort the Running Task** stops it first.
+
+### Searching a backup
+
+![Restore Files searched for beach: each file and folder found, by its path in the backup, one of them ticked](images/manual-backups-search.png)
+
+Once a backup's files are listed, by **Choose Files…** or **Browse…**,
+**Search the Whole Backup by Name** looks through all of it, whatever folder
+is open. Type part of a file or folder name and press **Search** or Enter.
+Capitals do not matter, `*` and `?` stand only for themselves, and a `/` is
+refused, since names hold none. Each find is listed by its path, in a
+container's, stack's or VM's backup its path on the server, and a folder found
+opens when pressed. Where files can be ticked, so can finds, and what you
+ticked stays ticked. **Clear Search** goes back to the folder that was open.
+Each page of finds reads the backup's whole list of files, so one with
+millions of them takes a while, and one not read in 2 minutes ends with an
+error. For a backup that needs longer, `urbk browse` with `--search` in a
+terminal waits up to 10.
 
 ### Restoring several items of one run
 
@@ -1063,7 +1233,8 @@ Clicking a share's backup opens **Restore Files**:
 1. **Choose Files…** lists what the backup holds. Open folders by name, page
    through long folders with **Next Page** and **Previous Page**, and tick
    the files and folders to restore. The ticked ones show as chips; pressing a
-   chip unticks it.
+   chip unticks it. To find a file without knowing its folder, use
+   [Search the Whole Backup by Name](#searching-a-backup).
 2. Under **Restore Where**, pick one:
    - **Into a New Folder**: pick where. **Restore** asks once more and
      starts it.
@@ -1174,6 +1345,25 @@ are not changed. Pick the **Disk**; a disk that cannot be staged is greyed,
 and says why when you point at it. Pick where under **Stage the Disk In**:
 somewhere with room for the image on a pool, an external drive or one array
 disk, not a user share. Then press **Stage Disk**.
+
+### Staging a VM's definition
+
+![Stage the Definition From This Backup: how to use it, and where to stage it](images/manual-backups-stage-definition.png)
+
+**Stage Definition…** on a VM backup opens **Stage the Definition From This
+Backup**. The VM's whole libvirt definition, as it was at that backup, is
+staged as an XML file, named after the VM and the backup's run, in a new
+folder of its own; the VM is not changed. Pick where under **Stage the
+Definition In**, a user share, or a folder inside a pool or another drive,
+then press **Stage Definition**. A pool itself cannot be picked: the picker
+opens on it, so pick a folder in it first.
+
+Copy what you need from it into the VM's XML view on Unraid's VMs page, or run
+`virsh define` on the file, which replaces the definition of the VM with the
+same UUID, or adds that VM when there is none; its disks are not in the file.
+The file may hold the VM's display password, so it is made readable by root
+only, where the drive keeps file permissions: open it in the server's
+terminal, and delete its folder when you are done.
 
 ### Deleting backups
 
@@ -1370,13 +1560,13 @@ as soon as the box is changed.
 
 ### Default Stage Folder
 
-Where the boot drive and Stage Disk start their folder pickers; each stage
-can still pick another folder. Pick a place and a folder inside it, then
-**Save Default**; **Clear Default** goes back to starting at the first place
-listed. Save Default stays greyed, and says why when you point at it, until
-a place from the list is picked and, on a pool or disk, a folder inside it.
-A default in a user share is used by the boot drive only, since Stage Disk
-never stages in a user share.
+Where the boot drive, Stage Chosen Files, Stage Disk and Stage Definition
+start their folder pickers; each stage can still pick another folder. Pick a
+place and a folder inside it, at any depth, then **Save Default**; **Clear
+Default** goes back to starting at the first place listed. Save Default stays
+greyed, and says why when you point at it, until a place from the list is
+picked and, on a pool or disk, a folder inside it. A default in a user share is
+used by every stage but Stage Disk, which never stages in a user share.
 
 ### Configuration
 
@@ -1464,9 +1654,10 @@ destination or secret; read it before you post it.
 ## 8. Recovering a Server
 
 Everything a new server needs to restore a lost one's backups is on each
-destination's recovery sheet: the destination's location, its password and
-the lost server's ID. Keep every sheet somewhere other than the server (see
-Creating it, and the recovery sheet, in chapter 4).
+destination's recovery sheet: the destination's location, its Region when it
+names one, its password and the lost server's ID. Keep every sheet somewhere
+other than the server (see Creating it, and the recovery sheet, in chapter
+4).
 
 Settings, **Server Recovery**, lists the five steps below.
 
@@ -1493,12 +1684,22 @@ On the other computer, restic needs the **Repository**, **Password** and
 destination, also that service's own access keys, which the sheet does not
 hold). The boot drive's backups are that server's snapshots tagged
 `urbk-item=666c617368` (urbk writes item names in hex; this is `flash`) and
-`urbk-piece=files`. This restores the newest one's `config` folder, leaving
-out the old license key:
+`urbk-piece=files`.
+
+The `AWS_DEFAULT_REGION` line below is for an S3 destination only: leave it
+out for any other. The region is the one the sheet gives, else the one in the
+endpoint's name: `us-east-005` in `s3.us-east-005.backblazeb2.com`. restic
+alone does not read it from a Backblaze B2 name. If neither gives one, leave
+the line out: restic then asks the store, which the key must be allowed
+(`s3:GetBucketLocation`).
+
+This restores the newest one's `config` folder, leaving out the old license
+key:
 
 ```
 export RESTIC_REPOSITORY='<the sheet's Repository>'
 export RESTIC_PASSWORD='<the sheet's Password>'
+export AWS_DEFAULT_REGION='<the region>'
 restic restore 'latest:/boot/config' --host '<the sheet's Server ID>' \
   --tag urbk-item=666c617368,urbk-piece=files \
   --target /tmp/config --exclude '/*.key'
@@ -1586,7 +1787,9 @@ In **Backups**, restore the boot drive first if the boot device was lost
 (Restoring the boot drive, in chapter 5), then shared pieces, then
 containers, stacks and VMs, so nothing starts against a shared folder that
 is not back yet. A target whose original pool or share is gone is refused
-until it exists again.
+until it exists again, except for a removed container, stack or VM, whose folder
+can be mapped to one that is here (Restoring a container, stack or VM, in
+chapter 5).
 
 The boot drive is staged into a folder for you to copy from by hand. Onto a
 server that is already running, do not copy `config/super.dat`,
@@ -1609,12 +1812,12 @@ result as JSON.
 | Command | What it does |
 |---|---|
 | `discover` | Prints the containers, compose stacks, VMs and flash configuration this server has; with `--shares`, also its user shares, which can wake a sleeping disk. Its `schema_version` goes up only when an older reader could not handle the output. |
-| `storage` | Prints the places urbk can write to now: each pool, user share, external drive and array disk, with its free and total bytes; with `--folders`, the folders in one of those places or in a folder of a share item. |
+| `storage` | Prints the places urbk can write to now: each pool, user share, external drive and array disk, with its free and total bytes; with `--folders`, the folders in one of those places, in a folder at any depth in one, or in a folder of a share item. |
 | `estimate` | Estimates what each share item of a job would read, metadata only, writing nothing. |
 | `info` | Prints what urbk uses on this server: its version, folders, this server's ID and the restic it runs. |
 | `status` | Prints what urbk has done and will do next: each job's schedules, next fires and newest run, verify and boot test, each destination's newest check and prune and whether its recovery sheet is confirmed, who holds urbk's lock and which tasks are queued or running, the copies urbk kept aside, and whether the flash drive, which holds urbk's secrets, is shared over SMB. It never takes a lock, and what it cannot read it says is unknown. |
 | `runs` | Prints the recorded runs, newest first: 100 by default, up to 1000 with `--limit`, narrowed with `--job`, `--destination` or `--kind`; with `--run`, one run's full record. `runs delete` removes run records, never a backup. |
-| `browse` | Lists one folder of a backup of a share item, the boot drive, a container, a stack or a VM, a page at a time. A container's, stack's or VM's backup lists its pieces at the top, each named by its id with its path on this server. |
+| `browse` | Lists one folder of a backup of a share item, the boot drive, a container, a stack or a VM, a page at a time; with `--search`, the files and folders anywhere in it whose name contains a text. A container's, stack's or VM's backup lists its pieces at the top, each named by its id with its path on this server. |
 | `keep-preview` | Prints what keep rules hold for one item once a schedule has run long enough to fill every rule. |
 | `next-runs` | `--schedule` prints the next times that schedule fires, 3 by default and up to 10 with `--count`; a schedule urbk refuses prints its reason and exits 1. |
 | `version` | Prints the urbk version. |
@@ -1637,7 +1840,7 @@ result as JSON.
 
 | Command | What it does |
 |---|---|
-| `restore` | Restores a container, VM, compose stack, share item or the boot drive, one at a time or several of one run as a batch. `--list` prints a job's complete backups, newest first. A share item restores into a new folder with `--to`, or over the live share with `--live`: `--preview` first counts what it would write over and gives a token the restore must quote back, and what it writes over cannot be put back. `--plan` prints what a container, VM or stack restore would put back, where it would keep each live copy and what it would leave out, touching nothing; it is for one of those restored in place, and is refused with a share item, the boot drive, a batch, `--list`, `--check`, `--disks` or a staging flag. `--item ITEM --to DIR --path P` stages chosen files of a container, stack or VM from `--run`, or its newest complete backup, each path a piece's id as `browse` lists it or a path inside one, in a new folder in DIR, each at its path on this server; the item is not stopped or changed. A restore prints what it could not do cleanly under `warnings`. |
+| `restore` | Restores a container, VM, compose stack, share item or the boot drive, one at a time or several of one run as a batch. `--list` prints a job's complete backups, newest first. A share item restores into a new folder with `--to`, or over the live share with `--live`: `--preview` first counts what it would write over and gives a token the restore must quote back, and what it writes over cannot be put back. `--plan` prints what a container, VM or stack restore would put back, where it would keep each live copy and what it would leave out, touching nothing; it is for one of those restored in place, and is refused with a share item, the boot drive, a batch, `--list`, `--check`, `--disks` or a staging flag. `--map FROM=TO`, with a removed container, stack or VM, puts each piece in or under the folder FROM, and each path its template or definition names or its compose files mount there, at the same place under TO; give it once for each folder. `--item ITEM --to DIR --path P` stages chosen files of a container, stack or VM from `--run`, or its newest complete backup, each path a piece's id as `browse` lists it or a path inside one, in a new folder in DIR, each at its path on this server; the item is not stopped or changed. `--vm UUID --definition --to DIR` stages a VM's definition from `--run`, or its newest complete backup, as an XML file only root can read where the drive keeps file permissions in a new folder in DIR, the VM untouched. A restore prints what it could not do cleanly under `warnings`. |
 | `kept` | Lists every copy urbk kept aside, of what a restore replaced or a replay undid, each with its state (there, missing, or unknown with why) and, when there, the space it takes. `--discard PATH` removes one, refusing a copy a process has open or mounted; `--forget PATH` drops a missing one from the list, touching nothing on disk. |
 | `adopt-server-id` | Makes a lost server's ID this server's, on a server that replaces it. |
 | `confirm-identity` | Says this machine is still the server its ID names, only when its state folder was rebuilt. |
@@ -1650,7 +1853,7 @@ result as JSON.
 | Command | What it does |
 |---|---|
 | `job` | `save` saves a job read as JSON once it passes every check a run makes of it; `show` prints one, with its file's `revision`; `delete` deletes one, and with `--with-backups` also deletes its backups; `confirm-estimate` records the size estimate a share job's next run to a remote destination waits for, given the revision `show` gave when the estimate was read as `--expect`, and refuses once the job file no longer has it. |
-| `destination` | `create` makes a destination and its repository, and `attach` one from a repository already at its location; `save`, `show` (with its file's `revision`) and `delete`; `sheet` prints the recovery sheet and `confirm` takes its password typed back; `jobs` lists the jobs the repository holds backups of; `locks` and `unlock` list and remove restic's locks; `s3-prepare`, `smb-prepare`, `rclone-prepare`, `rclone-folders`, `ssh-prepare` and `ssh-trust` set up a remote destination's credentials before it is created. |
+| `destination` | `create` makes a destination and its repository, and `attach` one from a repository already at its location; `save`, `show` (with its file's `revision`) and `delete`; `sheet` prints the recovery sheet and `confirm` takes its password typed back; `jobs` lists the jobs the repository holds backups of; `locks` and `unlock` list and remove restic's locks; `s3-prepare`, `smb-prepare`, `rclone-prepare`, `rclone-folders`, `ssh-prepare` and `ssh-trust` set up a remote destination's credentials before it is created; `credentials` replaces an S3, SMB or rclone destination's once its repository opens with the new ones. |
 | `elsewhere` | Lists, marks or unmarks what is backed up by something other than urbk. |
 | `config` | `export` prints every job and destination as one document, with nothing from the secrets folder, naming each file it left out; `import` reads such a document, lists each job and destination as new, changed, unchanged or conflict, and writes the new and changed ones, or with `--dry-run` nothing. Nothing is written while anything conflicts. |
 | `schedule` | Writes urbk's cron file from the job and destination files and applies it. |
