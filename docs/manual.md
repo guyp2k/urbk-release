@@ -135,6 +135,12 @@ page for support. An install or update is refused while a urbk run holds
 urbk's lock, saying so: install again once the run ends. Jobs, destinations
 and passwords are kept across updates.
 
+An older urbk cannot restore what a newer one backed up when the newer one
+changed what a backup records, and refuses it. The release that brought external
+drives and copies did: no urbk before it restores any backup made since, of a
+container or anything else. So update every server that restores from the same
+destination together, and install the newest urbk on a server you recover onto.
+
 Removing urbk from the Plugins page removes the program and its schedule
 file, and, like an install, is refused while a run holds the lock. Its jobs,
 destinations and passwords in `/boot/config/plugins/urbk`, its state folder
@@ -433,7 +439,7 @@ Job** opens an empty one.
 ### What a job backs up
 
 **What It Backs Up** switches a job between **Server Items** and **Shares and
-Folders**. A job backs up one or the other, never both, so a long backup of
+Drives**. A job backs up one or the other, never both, so a long backup of
 shares never holds up the backups of the server itself. To switch a job that
 already has items, clear every item first.
 
@@ -458,7 +464,24 @@ whose compose files urbk cannot read, as when a container manager started it
 from a path inside its own container, is listed and says so, but cannot be
 backed up.
 
-A running VM is shut down for its backup and started again afterwards.
+A running VM keeps running through its backup when the QEMU guest agent in it
+answers, all its disks are on ZFS, and it has no TPM. Its guest writes out
+what it holds and pauses its disk writes for the moment the snapshot takes. A
+database in it is read as it was on disk at that moment, and recovers from its
+own log when the backup is started. A filesystem the guest agent cannot pause,
+such as ZFS inside the VM, is read as after a power cut. When the guest cannot
+be paused, or does not stay paused until the snapshot is done, the VM is shut
+down for its backup instead, and Logs and the notification say why. If urbk is
+killed during the pause, the guest is let go again about 30 seconds after it
+began. Should that fail, an Unraid alert names the VM: restart it if it does
+not respond.
+
+A VM whose guest something else has paused fails its backup and is left as it
+is, since it may not be able to shut down: run `virsh domfsthaw` with its
+name, or restart it.
+
+Any other running VM is shut down for its backup and started again
+afterwards.
 **VM Shutdown** lists each VM the job holds, one row each. It opens folded,
 with a line saying every VM keeps the defaults, or how many have settings
 of their own; press its name to open it. It opens by itself when a VM has a
@@ -474,7 +497,8 @@ setting of its own, and otherwise opens as you last left it. Each row has:
   holds a database, unless a crash-consistent backup is better than none.
 
 A guest that is slow to shut down usually says why in its own log; installing
-the QEMU guest agent in the VM gives it a cleaner way to be asked.
+the QEMU guest agent in the VM gives it a cleaner way to be asked, and may
+spare it the shutdown.
 
 To tell whether a VM was started while it was read, urbk reads every `.log`
 in libvirt's VM log folder, `/var/log/libvirt/qemu`. If an entry there ends
@@ -486,19 +510,68 @@ adds "is not a regular file"; a link to a file that is gone adds "no such
 file or directory". Remove that entry, or rename it so it no longer ends in
 `.log`, and back up again.
 
-**Shares and Folders** lists the server's shares. Tick a whole share, or press
-**Add a Folder** to back up only a folder inside one:
+**Backup Order** lists the items a job holds, once there are two. A run backs
+them up one at a time, from the top of the list down; move one with its
+arrows. An item goes last when you pick it.
 
-1. Under **Share**, pick the share.
+**Commands Before and After** runs shell commands of yours around the backup
+of a container or stack, such as a database dump. Press its name to open it,
+pick an item under **Add Commands To...**, and fill in either field or both:
+
+- **Before It Is Stopped** runs while the item still runs. To dump a database,
+  write the dump into the item's own appdata folder, so that it is in the
+  backup:
+  `umask 077; docker exec mariadb sh -c 'mariadb-dump --all-databases -uroot -p"$MARIADB_ROOT_PASSWORD"' > /mnt/user/appdata/mariadb/dump.sql`
+  Use the variable your container sets: some images have `MYSQL_ROOT_PASSWORD`.
+- **After It Is Started Again** runs once the item is back up, for example to
+  delete that dump: `rm -f /mnt/user/appdata/mariadb/dump.sql`. With `-f` it
+  does not fail when the dump is not there.
+- **Back Up Even If The First Command Fails**: unticked, an item whose first
+  command fails is left running and is not backed up, and its run fails.
+  Ticked, it is backed up all the same, its backup is marked crash-consistent,
+  and Logs and the notification say why the command failed.
+
+The commands run as root on the server, not inside the container, and each may
+take an hour; one that runs longer is ended. Both run only for an item that is
+running when its backup starts.
+
+- What `docker exec` started in a container goes on there even after urbk ended
+  the command.
+- A command fails when its exit code is not 0. Of `a | b` only `b` counts, so
+  write a dump to a file rather than through a pipe.
+- Let the command leave the item running: one that stops it fails its backup.
+
+The second command also runs when the first one failed, and when the backup is
+aborted, when it has 5 minutes to finish. If urbk or the server went down in
+between, the next urbk command starts the item again and then runs it, in rare
+cases a second time, so write one that can be repeated. When it fails, the item
+is reported as failed, but its backup is complete and can be restored; when it
+fails after such a break, a notification says so, since it is not tried again.
+
+Keep passwords out of the commands: they are saved in the job file, which is
+on the boot drive and in the config export. The example reads the password
+inside the container.
+
+**Shares and Drives** lists the server's shares and, under **External
+Drives**, the drives Unassigned Devices mounts. A drive that is not mounted is
+greyed, and a network share mounted there is never offered. A run whose drive
+was unplugged meanwhile fails that item, rather than back up an empty folder.
+A drive is known by the name of its folder under `/mnt/disks` alone: another
+drive mounted under the same name is backed up as the same item, so give each
+drive a name of its own.
+Tick a whole share or drive, or press **Add a Folder** to back up only a folder
+inside one:
+
+1. Under **Share or Drive**, pick it.
 2. Under **Folder**, open the folders inside it one level at a time. **Folder
    to Add** shows where you are, and **Up One Level** goes back.
 3. Press **Add This Folder** to add the one shown, or **Cancel**.
 
-**Left Out** says what the job skips in a share or folder; pick which one
+**Left Out** says what the job skips in a share, drive or folder; pick which one
 under **Item**:
 
 - **Always Left Out**: every urbk repository and urbk's state folder wherever
-  the share holds one, a dataset's `.zfs` folder, and urbk's own staging
+  the share or drive holds one, a dataset's `.zfs` folder, and urbk's own staging
   folders, which are never backed up; and anything other items already back
   up, such as a container's appdata kept in the share.
 - **Junk, Left Out by Default**: common cache and junk patterns, each shown
@@ -527,12 +600,63 @@ under **Item**:
 | **Name** | What the job is called on every page |
 | **Job ID** | The job's id in urbk's files and commands. For a new job it follows the name; it cannot change once saved. |
 | **Destination** | Where the job's backups go. A destination that no longer exists shows as **Not Found on This Server**. |
+| **Also Copy To** | More destinations to copy this job's backups to after each run (below). Shown once there is more than one destination. |
 | **Schedule** | Five cron fields, such as `0 2 * * *` for every day at 02:00. Leave it empty to run the job only by hand. |
 | **Verify Schedule** | When to verify this job, in the same form. Leave it empty to verify it only by hand. |
 | **Forget Incomplete Runs After** | A duration such as `168h`. An incomplete run older than this is forgotten once its item has a newer complete one. |
+| **Run Window** | For a job of shares or drives: the time of day it may read in, **From** and **To**, on this server's clock. Leave both empty for any time. |
 | **Keep** | The keep rules (below) |
 | **Notify on Success** | Send a notification when a run succeeds too. A failure always notifies. |
 | **Paused** | Stop the job's schedules without losing them. A paused job keeps its Schedule and Verify Schedule, but neither its backup nor its verify runs on them until you clear Paused and save. While Paused is ticked, both schedule fields say *Paused: this schedule does not run until Paused is cleared.* in place of their next runs. **Run Now** still works. A run already going is not stopped. |
+
+A job with a **Run Window** reads in steps. Once the window closes it finishes
+the step it is in, then waits for the window to open again while other tasks
+run. A run you start by hand waits for it too. A window such as 22:00 to 06:00
+runs past midnight.
+
+With destinations ticked under **Also Copy To**, each run copies the job's
+backups to them once its own backup and keep rules are done, so each holds the
+same backups:
+
+- Nothing is read from the server or stopped again; the backups are read from
+  the job's own destination. That counts as a download when it is a cloud one.
+- The first copy brings every backup the keep rules hold, newest first, and may
+  take long. After 30 minutes it lets other tasks go first and then goes on. No
+  size estimate is asked for before it.
+- The job's next backup still runs. When it is due while copies are made, they
+  end, after 30 minutes at the earliest, and that run goes on with them once its
+  own backup is made. The run before it is shown as **Ended**, and you are
+  notified about that once a day until the copy is finished.
+- Until the copy is finished, a prune of its destination removes nothing, since
+  it would delete what was already sent. If the copy sends nothing more for 32
+  days, prunes go on. `urbk prune --force` does not wait.
+- A copy that fails fails the run, and the notification names it. The backup
+  itself is kept, and the next run copies what is missing.
+- The job's **Run Window** does not hold copies back. Bandwidth limits do:
+  the upload limit of the destination copied to and the download limit of the
+  job's own, each in its own hours. With hours set in **Limit Only Between**, a
+  restic command already under way when they begin or end keeps the speed it
+  started with, and a large copy can run for hours. To keep copies slow at all
+  times, leave those hours empty.
+- Untick a destination, and the next run copies nothing there. The backups
+  already on it stay: the keep rules no longer remove old ones, **Read From**
+  no longer offers them, deleting the job leaves them, and an unfinished copy
+  no longer holds off prunes. To reach them again, tick the destination again;
+  the next run goes on from what is there. To be rid of them, tick
+  **Paused** and let a run under way end, so that none copies them back, delete
+  them with **Read From** set to that destination, then untick the destination
+  and clear **Paused**.
+- Once the job itself is deleted, a new job with the same **Job ID** and that
+  destination as its own lists them again, and **Delete Job and Its Backups**
+  then deletes them. It need not run for that.
+- The job's verify reads its own destination only, so no schedule reads a copy's
+  data back. A check schedule on the other destination checks that its index and
+  records are whole, not the data itself. To read that, press **Read All Data**
+  in that destination's editor from time to time, or restore something with
+  **Read From** set to it.
+- Two S3-compatible destinations that need different keys or regions cannot
+  copy to each other, nor can two where only one has a CA certificate of its
+  own, nor two rclone destinations. Saving the job says so.
 
 Under **Schedule** and **Verify Schedule**, a line says when the schedule
 runs next, such as *Runs next: Nov 16, 02:00 AM · Nov 17, 02:00 AM · Nov
@@ -647,7 +771,8 @@ was opened is unknown*.
 
 **Run Now** starts the job at once. **Delete Job** deletes only the job, after
 asking: its backups stay in its destination's repository. **Delete Job and
-Its Backups** deletes the job and every backup it made: it first shows what
+Its Backups** deletes the job and every backup it made, on the destinations
+it is copied to as well: it first shows what
 would be deleted, then asks you to type the job's name under **Type the
 Job's Name to Confirm** before **Delete It and Its Backups** does anything.
 Until that deletion ends, or while it waits its turn, the job's **Run Now**,
@@ -741,8 +866,15 @@ The editor also says what each kind needs to work:
   address only: urbk writes as root, and an export that maps root to
   another user is refused.
 - An S3 bucket must keep no old versions and leave Object Lock off, or
-  pruning frees nothing; a server with a private certificate authority
-  needs its certificate at `secrets/ID/s3_ca.pem` on the boot drive.
+  pruning frees nothing.
+- An S3-compatible server whose certificate comes from a private authority,
+  as a MinIO on your own network often has, needs that authority's
+  certificate in **Private Authority Certificate**: paste it in PEM, or
+  choose its file, and never its private key. urbk asks the server for its
+  own certificate and refuses one that this authority did not sign, that has
+  expired, or that is not for the address you gave, such as an IP address
+  it does not name. Keep a copy of the file off the server: a destination
+  whose credentials were lost with the boot drive needs it again.
 
 ### The other settings
 
@@ -756,8 +888,9 @@ The editor also says what each kind needs to work:
 | **Check Schedule** | When to run restic check on the repository, in cron form. Empty checks it only by hand. |
 | **Prune Schedule** | When to prune the repository and free the space forgotten backups held. Empty prunes it only by hand. |
 | **Upload Limit (KiB/s)**, **Download Limit (KiB/s)** | Whole KiB per second, for every task on this destination. Empty is no limit. |
+| **Limit Only Between** | The time of day those limits hold, on this server's clock, such as 08:00 to 23:00 to leave the line free for a nightly upload. Leave both empty for always. A command that is running when the time comes keeps the speed it started with. |
 | **Max Repack Size** | The most one prune repacks, such as `50G`. Empty is no bound. |
-| **Check Budget** | The most one verify reads of this destination's data, and of each share item, such as `100G` (G is GiB). Empty is the default, 50,000,000,000 bytes. |
+| **Check Budget** | The most one verify reads of this destination's data, and of each share or drive, such as `100G` (G is GiB). Empty is the default, 50,000,000,000 bytes. |
 
 **Check Schedule** and **Prune Schedule** show when they run next, and
 explain cron on hover, as a job's schedules do (The settings, in chapter 3).
@@ -893,9 +1026,13 @@ Before the next backup to that destination:
       /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step snapshots
       ```
 
-      This cannot be undone, and a rewritten backup restores without the
-      files whose data was lost. The space the removed data held is freed
-      by the next prune, once the **Prune Schedule** is back.
+      This cannot be undone. A file whose data was lost comes back from a
+      rewritten backup empty or cut short, or not at all, so do not restore such
+      a backup over files that are still good: restore it into a new folder and
+      compare. The Backups tab marks it **Repaired**, and marks a copy of it on
+      another destination too. If this step says that the repaired backups could
+      not be marked, run it again. The space the removed data held is freed by
+      the next prune, once the **Prune Schedule** is back.
    6. **Read All Data** in the destination's editor, or the check step
       again, which should now find no errors. Then unpause the jobs, and
       put the destination's **Check Schedule** and **Prune Schedule** back.
@@ -955,12 +1092,17 @@ running.
 
 ### Credentials
 
-![Credentials: the fields for new keys, and Replace Credentials](images/manual-destination-credentials.png)
+![Credentials: the fields for new keys and a private authority's certificate, and Replace Credentials](images/manual-destination-credentials.png)
 
 For an S3, SMB or rclone destination, **Replace Credentials** gives it new
 keys, a new user and password, or a new rclone config, as after you rotate a
 key, change a share's password or sign in to a drive again. What is stored is
 never shown.
+
+An S3 destination also takes a new **Private Authority Certificate**, alone or
+with the keys, as when its server's authority changes; one left empty stays
+as it is. It can be replaced but not removed: when the server moves to a
+public certificate, give the certificate of that public authority.
 
 urbk waits up to a minute for a running task, then opens the repository with
 the new credentials, and gives up after 5 minutes in all. Press the button
@@ -979,7 +1121,8 @@ password file is missing or cannot be used, which the editor says.
 ### Deleting a destination
 
 **Delete Destination** deletes the destination after asking. Its repository
-and password file are kept, and a job that uses it must be changed first.
+and password file are kept, and a job that uses it, or copies to it, must be
+changed first.
 **Cancel** on a new destination's form deletes the credentials or key that
 form handed urbk, such as an SFTP key made before **Create** or the share
 password of a create that failed, unless the destination was created. When one
@@ -995,6 +1138,10 @@ job under **Jobs** on the left, and its backups appear under **Restore
 Points**; a backup picked there opens beside the list.
 
 ### Finding a backup
+
+When a job is also copied to other destinations, **Read From** under its name
+picks which one to list, browse, restore and delete its backups on. It starts
+at the job's own. Pick another when that one is lost or cannot be reached.
 
 **By Item** lists the job's items A to Z, each with its backups newest first:
 when each was taken and the first eight characters of its run. **By Run**
@@ -1127,9 +1274,42 @@ it again.
 **A folder that is not on this server.** A container, stack or VM removed from
 this server may have kept its pieces in a folder that is gone. urbk makes that
 folder again when it was in a share's folder that is still on the same pool or
-array disk, with the owner and permissions of the folder it goes in. Docker
-makes a Docker volume that is gone. A restore that fails removes again what it
+array disk, or inside a folder you mapped it to, with the owner and
+permissions of the folder it goes in. Docker makes a Docker volume that is
+gone. A restore that fails removes again what it
 made, unless something is in it.
+
+Data on a ZFS dataset of its own comes back as that dataset, with the settings
+recorded in the backup, and is made again when it is gone. It comes back as a
+plain folder when you map it elsewhere, when a folder with something in it is
+in its place now, when the folder that held it is gone and is made again, or
+when an old backup does not say which dataset it was and none is there now. An
+old backup of a dataset that is still there takes its settings from that one.
+Snapshots you took of the dataset stay with the previous copy. A dataset that
+ZFS shares over NFS or SMB is shared again once it is back. When ZFS does not
+share it, the restore still finishes, and its result says why.
+
+Some restores of a dataset are refused before anything is stopped, naming what
+to change:
+- another dataset is mounted in its place, or it is here but not mounted there
+  and nothing is in its place;
+- an earlier restore of the same backup kept the copy it replaced, whose name
+  ends in `.urbk-prev-` and the backup's run. Discard it under
+  [Previous Copies](#previous-copies) once you no longer need it;
+- a restore of the same backup that did not finish left a copy, whose name ends
+  in `.urbk-restore-` and the backup's run. Check the name, then remove that
+  copy with `zfs destroy`;
+- its settings would not mount it where it was;
+- it is the pool's top dataset;
+- it has datasets or zvols under it, which the backup does not hold;
+- it was encrypted with a key of its own that urbk cannot read from a file now,
+  or the dataset it goes in is not encrypted as it was at the backup;
+- the pool has no room for a second copy.
+
+One refusal can come later: urbk never unmounts a dataset by force. When an
+open terminal or another program still uses a file in it, the restore fails
+once its app is stopped, puts everything back as it was and starts the app
+again. Close what uses the dataset, then restore again.
 
 When the pool itself is gone or not mounted, or the share has no folder on it,
 as after a server was rebuilt with other pools, the plan is refused, in red,
@@ -1140,10 +1320,20 @@ reads the plan again with every piece in or under the old folder put at the
 same place under the new one. Another folder that is gone is asked for the
 same way.
 
-Two refusals say what to do first instead: a ZFS dataset that goes where the
-folder was is not mounted, so mount it, and Docker still lists a volume whose
-folder is gone, so remove that volume with `docker volume rm`. Then restore
-again.
+Some refusals say what to do first instead:
+- A ZFS dataset that goes where something is put back is not mounted, such as
+  one that is still locked. Mount it, then restore again. Otherwise it would
+  hide the restored files when it is mounted later. Any restore of a
+  container, stack or VM checks this, not only that of a removed one.
+- Docker still lists a volume whose folder is gone. When the message says to
+  remove the volume, do so with `docker volume rm`, then restore again.
+- Docker has the volume at another place than it was backed up from, or makes
+  it there, as when Docker's storage was moved. Do not remove a volume Docker
+  has there: it can hold data in use. The restore goes on only with Docker's
+  storage back where it was.
+
+The ones about volumes come only once the restore has started, since the plan
+does not ask Docker about its volumes. The restore then undoes what it did.
 
 The mapped folders are listed under **Mapped Folders**, **Backed Up At** and
 **Restored At**, each with **Remove**, which reads the plan again without it.
@@ -1214,7 +1404,7 @@ In **By Run**, pick a run. **Restore Several Items** lists its items with a
 box each, a **Filter by Name**, and a box in the heading that ticks every
 container, stack and VM shown. Tick two or more of them and press **Restore
 Selected**. Every item also has its own **Restore…** in the list; the boot
-drive and shares can only be restored that way. Each ticked item is
+drive, shares and external drives can only be restored that way. Each ticked item is
 stopped, replaced from the backup and started again, one after another, and
 the restore stops at the first that fails. One batch takes at most 500
 items: past that, this list's **Restore Selected** and **Delete Selected**
@@ -1225,6 +1415,10 @@ restore: **Use the Template's Tag** and **Keep the Images It Runs Now**. Both
 are offered even when the run holds only stacks.
 
 ### Restoring files from a share
+
+A drive's backups restore the same way as a share's, with **Over the Drive** in
+place of **Over the Live Share**; the drive must be mounted, and you type its
+name.
 
 Clicking a share's backup opens **Restore Files**:
 
@@ -1378,7 +1572,15 @@ under **Delete the Ticked Backups**. urbk lists them, says which are an
 item's newest or only backup, and asks you to type how many there are.
 
 Either way, **Free Space Now** prunes the destination right away to free the
-space; otherwise its next scheduled prune frees it.
+space; otherwise its next scheduled prune frees it. While a job's copy to that
+destination is unfinished, that prune frees no space, and the page says why: a
+prune after the copy is finished frees the space.
+
+A backup is deleted only on the destination picked under **Read From**, which
+the question before it names. One deleted from a copy alone is copied there
+again by the next run, while the job's own destination holds it and the keep
+rules keep it. One deleted from the job's own destination stays on the copies
+until the keep rules forget it.
 
 ### Recent Restores
 
@@ -1393,9 +1595,21 @@ Each copy urbk keeps aside, with the **Copy**'s path, the **Item** it belongs
 to, when it was **Kept** and its **Size**: a copy a container, VM or stack
 restore kept of what it replaced (`<name>.urbk-prev-<run>`), and a restored
 copy urbk set aside when it undid a restore a shutdown cut short
-(`<name>.urbk-orphan-<run>`), which the app may have written to. urbk never
-removes one by itself. A size urbk cannot read shows as unknown, with why on
-hover.
+(`<name>.urbk-orphan-<run>`), which the app may have written to. A zvol or a
+dataset is listed by its ZFS name, with no mount point. urbk never removes one
+by itself. A size urbk cannot read shows as unknown, with why on hover.
+
+To look inside a kept dataset, mount it read-only at an empty folder of its
+own:
+
+```
+mkdir /mnt/look
+mount -t zfs -o ro,zfsutil NAME /mnt/look
+```
+
+`umount /mnt/look` ends it. Never use `zfs mount` for it: a kept dataset can
+have the same mount point as the live one, and would then cover it, with the
+app reading and writing the old copy.
 
 Every copy urbk noted is listed, including one urbk can no longer find, for
 example after it was removed by hand. Such a copy shows **Missing** in place
@@ -1424,8 +1638,8 @@ selected copies? Each is a copy urbk kept aside when a restore replaced it or
 a replay undid a restore, and once they are gone they cannot be brought
 back.**, or for one copy **Discard the selected copy? ...** in the same words,
 then discards each in turn and lists again; one urbk refuses is named with
-why, and the rest still go. A copy that is missing or unknown, or a zvol with
-snapshots or whose snapshots are unknown, has no box: its own button names
+why, and the rest still go. A copy that is missing or unknown, or a zvol or
+dataset with snapshots or whose snapshots are unknown, has no box: its own button names
 everything it removes.
 
 ## 6. Logs
@@ -1482,7 +1696,9 @@ say how long the wait was, it reads *Waited an unknown time for the
 repository lock (forget), held by …*.
 
 For a backup run, a table lists each **Item**, its **Status** and its
-**Consistency**. Under an item's status:
+**Consistency**. When the job copies its backups, **Copied To** lists each of
+those destinations, whether its copy is complete and how many backups it
+brought over. Under an item's status:
 
 - **Backed up by** names the compose stack that covers a container listed
   with it;
@@ -1693,6 +1909,10 @@ alone does not read it from a Backblaze B2 name. If neither gives one, leave
 the line out: restic then asks the store, which the key must be allowed
 (`s3:GetBucketLocation`).
 
+An S3 server whose certificate a private authority signed needs that
+authority's certificate too, which the sheet does not hold: save it on that
+computer and add `export RESTIC_CACERT='<its file>'`.
+
 This restores the newest one's `config` folder, leaving out the old license
 key:
 
@@ -1740,7 +1960,8 @@ destination: under its settings, below **Save**, it says its password file
 is missing and asks for the **Password from the Recovery Sheet**. A remote
 destination also asks for the credentials it lacks, which the sheet does not
 hold: **User Name**, **Password** and **Domain** for SMB, **Access Key ID**
-and **Secret Access Key** for S3, the **Rclone Config** for rclone; for
+and **Secret Access Key** for S3, with the **Private Authority Certificate**
+if its server has one, the **Rclone Config** for rclone; for
 SFTP, press **Prepare Key**, add the line it shows to the server's
 `authorized_keys`, then **Scan Host Keys** and **Pin** the server's key, as
 when it was created. Type the password and press **Use the Existing
@@ -1811,13 +2032,13 @@ result as JSON.
 
 | Command | What it does |
 |---|---|
-| `discover` | Prints the containers, compose stacks, VMs and flash configuration this server has; with `--shares`, also its user shares, which can wake a sleeping disk. Its `schema_version` goes up only when an older reader could not handle the output. |
-| `storage` | Prints the places urbk can write to now: each pool, user share, external drive and array disk, with its free and total bytes; with `--folders`, the folders in one of those places, in a folder at any depth in one, or in a folder of a share item. |
-| `estimate` | Estimates what each share item of a job would read, metadata only, writing nothing. |
+| `discover` | Prints the containers, compose stacks, VMs and flash configuration this server has; with `--shares`, also its user shares, which can wake a sleeping disk, and the external drives that are mounted. Its `schema_version` goes up only when an older reader could not handle the output. |
+| `storage` | Prints the places urbk can write to now: each pool, user share, external drive and array disk, with its free and total bytes; with `--folders`, the folders in one of those places, in a folder at any depth in one, or in a folder of a share or drive item. |
+| `estimate` | Estimates what each share or drive of a job would read, metadata only, writing nothing. |
 | `info` | Prints what urbk uses on this server: its version, folders, this server's ID and the restic it runs. |
 | `status` | Prints what urbk has done and will do next: each job's schedules, next fires and newest run, verify and boot test, each destination's newest check and prune and whether its recovery sheet is confirmed, who holds urbk's lock and which tasks are queued or running, the copies urbk kept aside, and whether the flash drive, which holds urbk's secrets, is shared over SMB. It never takes a lock, and what it cannot read it says is unknown. |
 | `runs` | Prints the recorded runs, newest first: 100 by default, up to 1000 with `--limit`, narrowed with `--job`, `--destination` or `--kind`; with `--run`, one run's full record. `runs delete` removes run records, never a backup. |
-| `browse` | Lists one folder of a backup of a share item, the boot drive, a container, a stack or a VM, a page at a time; with `--search`, the files and folders anywhere in it whose name contains a text. A container's, stack's or VM's backup lists its pieces at the top, each named by its id with its path on this server. |
+| `browse` | Lists one folder of a backup of a share, an external drive, the boot drive, a container, a stack or a VM, a page at a time; with `--search`, the files and folders anywhere in it whose name contains a text. A container's, stack's or VM's backup lists its pieces at the top, each named by its id with its path on this server. |
 | `keep-preview` | Prints what keep rules hold for one item once a schedule has run long enough to fill every rule. |
 | `next-runs` | `--schedule` prints the next times that schedule fires, 3 by default and up to 10 with `--count`; a schedule urbk refuses prints its reason and exits 1. |
 | `version` | Prints the urbk version. |
@@ -1827,11 +2048,11 @@ result as JSON.
 | Command | What it does |
 |---|---|
 | `run-job` | Runs a job from urbk's configuration, as its schedule and **Run Now** do. |
-| `backup` | Backs up one container, VM, compose stack, share item or the boot drive to a repository. |
-| `verify` | Verifies a job, bounded: reads one part of its repository's data back, in rotation, then restores one of its items' newest backups into a scratch folder, or samples a share item, within the destination's **Check Budget**. |
+| `backup` | Backs up one container, VM, compose stack, share, external drive or the boot drive to a repository. |
+| `verify` | Verifies a job, bounded: reads one part of its repository's data back, in rotation, then restores one of its items' newest backups into a scratch folder, or samples a share or drive item, within the destination's **Check Budget**. |
 | `boot-test` | Boot-tests a VM's newest complete backup on demand. |
 | `check` | Runs restic check on a destination's repository metadata, under urbk's lock, and alerts through Unraid's notify when it fails. |
-| `prune` | Removes the data no backup uses any more from a destination's repository, under urbk's lock, and alerts when it fails. It first forgets the step snapshots of share reads no job on the destination holds any more, once they are 7 days old. |
+| `prune` | Removes the data no backup uses any more from a destination's repository, under urbk's lock, and alerts when it fails. It first forgets the step snapshots of share reads no job on the destination holds any more, once they are 7 days old. While a job's copy to the destination is unfinished it does only that and frees no space, unless given `--force`. |
 | `repair` | Runs one restic step that repairs a damaged repository, through the connection urbk sets up for the destination, under urbk's lock: see [When a check or verify finds damage](#when-a-check-or-verify-finds-damage). |
 | `forget` | Applies a job's keep rules to each item's backups in a repository. |
 | `forget-point` | Deletes chosen backups by hand. |
@@ -1840,7 +2061,7 @@ result as JSON.
 
 | Command | What it does |
 |---|---|
-| `restore` | Restores a container, VM, compose stack, share item or the boot drive, one at a time or several of one run as a batch. `--list` prints a job's complete backups, newest first. A share item restores into a new folder with `--to`, or over the live share with `--live`: `--preview` first counts what it would write over and gives a token the restore must quote back, and what it writes over cannot be put back. `--plan` prints what a container, VM or stack restore would put back, where it would keep each live copy and what it would leave out, touching nothing; it is for one of those restored in place, and is refused with a share item, the boot drive, a batch, `--list`, `--check`, `--disks` or a staging flag. `--map FROM=TO`, with a removed container, stack or VM, puts each piece in or under the folder FROM, and each path its template or definition names or its compose files mount there, at the same place under TO; give it once for each folder. `--item ITEM --to DIR --path P` stages chosen files of a container, stack or VM from `--run`, or its newest complete backup, each path a piece's id as `browse` lists it or a path inside one, in a new folder in DIR, each at its path on this server; the item is not stopped or changed. `--vm UUID --definition --to DIR` stages a VM's definition from `--run`, or its newest complete backup, as an XML file only root can read where the drive keeps file permissions in a new folder in DIR, the VM untouched. A restore prints what it could not do cleanly under `warnings`. |
+| `restore` | Restores a container, VM, compose stack, share, external drive or the boot drive, one at a time or several of one run as a batch. `--list` prints a job's complete backups, newest first. A share or drive item restores into a new folder with `--to`, or over the live share or drive with `--live`: `--preview` first counts what it would write over and gives a token the restore must quote back, and what it writes over cannot be put back. `--plan` prints what a container, VM or stack restore would put back, where it would keep each live copy and what it would leave out, touching nothing; it is for one of those restored in place, and is refused with a share or drive item, the boot drive, a batch, `--list`, `--check`, `--disks` or a staging flag. `--map FROM=TO`, with a removed container, stack or VM, puts each piece in or under the folder FROM, and each path its template or definition names or its compose files mount there, at the same place under TO; give it once for each folder. `--item ITEM --to DIR --path P` stages chosen files of a container, stack or VM from `--run`, or its newest complete backup, each path a piece's id as `browse` lists it or a path inside one, in a new folder in DIR, each at its path on this server; the item is not stopped or changed. `--destination ID` reads the job's backups from a destination they are copied to; `browse` and `forget-point` take it too. `--vm UUID --definition --to DIR` stages a VM's definition from `--run`, or its newest complete backup, as an XML file only root can read where the drive keeps file permissions in a new folder in DIR, the VM untouched. A restore prints what it could not do cleanly under `warnings`. |
 | `kept` | Lists every copy urbk kept aside, of what a restore replaced or a replay undid, each with its state (there, missing, or unknown with why) and, when there, the space it takes. `--discard PATH` removes one, refusing a copy a process has open or mounted; `--forget PATH` drops a missing one from the list, touching nothing on disk. |
 | `adopt-server-id` | Makes a lost server's ID this server's, on a server that replaces it. |
 | `confirm-identity` | Says this machine is still the server its ID names, only when its state folder was rebuilt. |
