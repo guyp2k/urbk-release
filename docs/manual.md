@@ -326,13 +326,13 @@ stay while the page refreshes, and while you change the filter.
 ![Mark Selected Elsewhere: three ticked items named in one form](images/manual-mark-selected.png)
 
 urbk refuses a mark on an item a job already backs up, on a container whose
-compose stack a job backs up, and on any item while a job file cannot be
-read, since whether a job holds it is then unknown. The line must be visible
-text: a line break, a control character, or an invisible or right-to-left
-override character is refused and named. The invisible tag characters that
-spell England's, Scotland's and Wales's flags after a black flag are kept,
-so those three flags can be written; anywhere else, a tag character is
-refused and named too.
+compose stack a job backs up or is marked, and on any item while a job file
+cannot be read, since whether a job holds it is then unknown. The line must be
+visible text: a line break, a control character, or an invisible or
+right-to-left override character is refused and named. The invisible tag
+characters that spell England's, Scotland's and Wales's flags after a black
+flag are kept, so those three flags can be written; anywhere else, a tag
+character is refused and named too.
 
 When the server's containers, stacks or VMs cannot be read, Unprotected says
 which, rather than listing nothing. When the marks cannot be read, it lists
@@ -345,9 +345,14 @@ every item in no job and says the marks are unknown.
 The items you marked, with **Item**, **Kind**, **Where It Is Backed Up** and
 when each was **Marked**. **Unmark** puts an item back in Unprotected.
 
-An item a job starts backing up loses its mark, since urbk now backs it up. A
-marked item the server no longer has is still listed, by its id, and says it
-is not on this server any more, until you unmark it.
+Marking a compose stack covers its containers: they leave Unprotected with it,
+and a mark one of them had goes, so the stack is listed alone. To say something
+else of each container, unmark the stack and mark them one by one.
+
+An item a job starts backing up loses its mark, since urbk now backs it up,
+and so do the containers of a stack it starts backing up. A marked item the
+server no longer has is still listed, by its id, and says it is not on this
+server any more, until you unmark it.
 
 ### Running Now
 
@@ -570,6 +575,28 @@ inside one:
 2. Under **Folder**, open the folders inside it one level at a time. **Folder
    to Add** shows where you are, and **Up One Level** goes back.
 3. Press **Add This Folder** to add the one shown, or **Cancel**.
+
+The appdata share can be ticked too, or a folder inside it. Of it, urbk backs
+up **only the folders no container or stack uses**, such as those of an app
+you removed. A folder in use stays out even when no job backs up its
+container, since a database read while it is written is damaged in the backup:
+back the container up as an item of its own. **Unprotected** on the Dashboard
+lists those in no job. A container that is stopped still uses its folders; one
+you delete does not, and its folders are in the next run. urbk knows a stack
+that is down only when it is in Compose Manager: one brought down in another
+app, such as Portainer or Dockge, has no containers left, so its folders count
+as unused.
+
+The appdata share is greyed, with the reason when you hover over it, and a run
+that holds it fails that item, while urbk cannot tell which folders are in use:
+
+- Docker is off, or does not answer;
+- Docker's settings do not give the share as the appdata location;
+- a compose stack is down and its compose files cannot be read, or its project
+  name is not settled in Compose Manager; the reason names the stack.
+
+A folder inside it that a container uses cannot be an item of its own either:
+the run fails that item and says whose folder it is.
 
 **Left Out** says what the job skips in a share, drive or folder; pick which one
 under **Item**:
@@ -1242,20 +1269,26 @@ When a job is also copied to other destinations, **Read From** under its name
 picks which one to list, browse, restore and delete its backups on. It starts
 at the job's own. Pick another when that one is lost or cannot be reached.
 
-**By Item** lists the job's items A to Z, each with its backups newest first:
-when each was taken and the first eight characters of its run. **By Run**
-lists the job's backup runs instead, newest first, to restore several items
-of one run at once.
+**Restore Points** lists the job's backup runs, newest first: when each was
+made, the first eight characters of its id, and how many items it holds. Click
+one to open **Items in This Run**, which lists them, each with its own
+**Restore…**, and boxes to [restore several at
+once](#restoring-several-items-of-one-run).
 
-**Filter by Name** narrows the list to the items whose name or id holds what
-you type, and, for a job holding several kinds, **Show** picks one kind:
-**Everything**, **Containers**, **Compose Stacks**, **VMs**, **Boot Drive**
-or **Shares**. **No item matches the filter.** shows when none does.
+To see every backup of one item, type its name, or part of its id, in **Filter
+by Name**. When the filter leaves one item of a run, or the run only ever held
+one, the run shows as that item's backup: a button with the item's name ending
+in **Restore…**, which opens its restore at once. When its name is part of
+another item's, as **sonarr** is of **sonarr-4k**, type its whole id, such as
+`container:sonarr`, which finds it alone. A run with several items left says
+how many, and opens with those. For a job holding several kinds, **Show**
+picks one kind: **Everything**, **Containers**, **Compose Stacks**, **VMs**,
+**Boot Drive** or **Shares**. **No item matches the filter.** shows when none
+does.
 
-![Restore Points by item, filtered by name, each backup with Restore and Delete](images/manual-backups-points.png)
+![Restore Points filtered by an item's name: each of its backups with Restore, Browse and Delete](images/manual-backups-points.png)
 
-Each backup is a button ending in **Restore…**; click it to restore. Beside
-each backup are:
+Beside each backup of an item, here and in the list of a run, are:
 
 - **Browse…** to look through what the backup holds;
 - **Stage Disk…** for a VM, to stage one of its disks as an image;
@@ -1537,17 +1570,20 @@ use the folder. The item the backup is of need not be there yet.
 
 ### Restoring several items of one run
 
-![Restore Several Items: three containers of one run ticked, with Restore Selected and Delete Selected](images/manual-backups-batch.png)
+![Items in This Run: three containers ticked, with Restore Selected and Delete Selected](images/manual-backups-batch.png)
 
-In **By Run**, pick a run. **Restore Several Items** lists its items with a
-box each, a **Filter by Name**, and a box in the heading that ticks every
-container, stack and VM shown. Tick two or more of them and press **Restore
-Selected**. Every item also has its own **Restore…** in the list; the boot
-drive, shares and external drives can only be restored that way. Each ticked item is
-stopped, replaced from the backup and started again, one after another, and
-the restore stops at the first that fails. One batch takes at most 500
-items: past that, this list's **Restore Selected** and **Delete Selected**
-say **One batch takes at most 500 items; untick some.**
+Click a run under **Restore Points**. **Items in This Run** lists its items
+with a box each, a **Filter by Name**, and a box in the heading that ticks
+every container, stack and VM shown. Tick two or more of them and press
+**Restore Selected**. Items ticked stay ticked while you search in this list
+for more, and the question asked before anything starts names every one.
+Opening the run again unticks those the filters above hide. Every item also
+has its own **Restore…** in the list; the boot drive, shares and external
+drives can only be restored that way. Each ticked item is stopped, replaced
+from the backup and started again, one after another, and the restore stops at
+the first that fails. One batch takes at most 500 items: past that, this
+list's **Restore Selected** and **Delete Selected** say **One batch takes at
+most 500 items; untick some.**
 
 When the run holds a container or stack, two choices apply to the whole
 restore: **Use the Template's Tag** and **Keep the Images It Runs Now**. Both
@@ -1745,7 +1781,7 @@ terminal, and delete its folder when you are done.
 asks once more and deletes it, and when it is the item's only backup, asks
 you to type the item's name too.
 
-In **By Run**, tick several items of the run and press **Delete Selected**,
+In **Items in This Run**, tick several items and press **Delete Selected**,
 under **Delete the Ticked Backups**. urbk lists them, says which are an
 item's newest or only backup, and asks you to type how many there are.
 
