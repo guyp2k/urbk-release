@@ -458,6 +458,12 @@ container that belongs to a compose stack is greyed: the stack backs it up
 whole, so pick the stack instead. Point at any greyed item to see why it
 cannot be picked.
 
+A stack in compose.manager can use files outside its folder there: an indirect
+folder or compose file, an env file, or additional compose files, also those
+that `COMPOSE_FILE` in its env file names. They are backed up with the stack
+and must be inside the appdata location, or the stack cannot be backed up. A
+backup is also refused while one of them is missing.
+
 A project you started with `docker compose` in a terminal, not through
 compose.manager, is listed under **Compose Stacks** by its project name. Its
 backup holds the whole folder you started it from, with what its services
@@ -931,7 +937,9 @@ Each type asks for where the repository is:
 
 - **Local Folder**: a folder picked from this server's storage, or typed
   under **Repository**.
-- **SFTP Server**: **Host**, **Port**, **User** and **Path**.
+- **SFTP Server**: **Host**, **Port**, **User** and **Path**. The host is a
+  name or an IP address, IPv6 included, with or without brackets. An address
+  with a zone, such as `fe80::1%eth0`, is not taken.
 - **Amazon S3**, **Backblaze B2** and **Other S3-Compatible**: a **Region** or
   **Endpoint**, **Bucket**, **Prefix**, **Access Key ID** and **Secret Access
   Key**. **Other S3-Compatible** takes a **Region** too, only for a store that
@@ -1165,8 +1173,10 @@ Before the next backup to that destination:
 
    A check that finds errors can leave restic's lock behind. When a step
    says the repository is locked by a process that is no longer running,
-   the unlock step removes the locks whose process is gone and leaves a
-   running task's lock alone; see [Locks](#locks):
+   the unlock step removes the locks of this server whose process is gone, and
+   any lock its task has not renewed for 30 minutes, another server's too. A
+   running task renews its lock every 5 minutes, so its lock is left alone; see
+   [Locks](#locks):
 
    ```
    /usr/local/emhttp/plugins/urbk/bin/urbk repair --destination ID --step unlock
@@ -1205,8 +1215,9 @@ Settings, Server Recovery, and list the jobs again.
 ![Locks: another server's lock, with the warning and the box to tick before Remove Locks](images/manual-destination-locks.png)
 
 A repository is locked while a task changes it. urbk removes a lock that a
-task on this server left when it stopped. A lock another server left stays
-until it is removed here.
+task on this server left when it stopped. It never removes a lock another
+server left by itself: you remove it here, or with the unlock step of a repair
+once the lock is 30 minutes old.
 
 **Show Locks** lists each lock with the host and process that took it, when,
 its kind, and whether it is this server's. Removing a lock a running task
@@ -1214,7 +1225,13 @@ holds can damage the repository, so **Remove Locks** works only once you tick
 **The Task That Took These Locks Is Not Running**, and is refused while a
 task on this server still holds the repository, or when whose the locks are
 is unknown. A lock taken in the last 30 minutes is said to be possibly still
-running.
+running. **Remove Locks** removes every lock listed, so first make sure that
+nothing runs on any server they name. When urbk goes on saying that a
+repository is busy, a lock that a stopped task on another server left is the
+likely cause, however old it is. An exclusive one stops every task. A shared
+one lets a run write its backups and stops what needs the repository to itself:
+a check, a prune, and the removal of old backups at the end of a run, which
+then ends as failed.
 
 ### Credentials
 
@@ -1487,7 +1504,8 @@ restore those without a mapping:
   environment variable or an env file of one of its services;
 - one whose override file uses `!reset` or `!override`, which would be lost;
 - one whose compose file, or an env file it reads, is outside its folder in
-  compose.manager or not in the backup;
+  compose.manager or not in the backup, or that adds compose files besides its
+  override;
 - one whose containers had a mount its compose files no longer give them, such
   as when they were edited and the stack was not brought up again;
 - a project started outside compose.manager.
@@ -1752,7 +1770,10 @@ disk is staged as an image in a new folder of its own; the VM and its disks
 are not changed. Pick the **Disk**; a disk that cannot be staged is greyed,
 and says why when you point at it. Pick where under **Stage the Disk In**:
 somewhere with room for the image on a pool, an external drive or one array
-disk, not a user share. Then press **Stage Disk**.
+disk, not a user share. Then press **Stage Disk**. The empty parts of the disk
+take no room in the image until something writes to them, but the place must
+have room for the disk's full size all the same, and 5% of it (1 GiB at least)
+to spare.
 
 ### Staging a VM's definition
 
@@ -2325,7 +2346,7 @@ result as JSON.
 
 | Command | What it does |
 |---|---|
-| `job` | `save` saves a job read as JSON once it passes every check a run makes of it; `show` prints one, with its file's `revision`; `delete` deletes one, and with `--with-backups` also deletes its backups; `confirm-estimate` records the size estimate a share job's next run to a remote destination waits for, given the revision `show` gave when the estimate was read as `--expect`, and refuses once the job file no longer has it. |
+| `job` | `save` saves a job read as JSON once it passes every check a run makes of it, and refuses a share, drive or stack's container added to it that cannot be its item, which it asks the server for up to 15 seconds; with no answer by then it saves the job without that check and says so; `show` prints one, with its file's `revision`; `delete` deletes one, and with `--with-backups` also deletes its backups; `confirm-estimate` records the size estimate a share job's next run to a remote destination waits for, given the revision `show` gave when the estimate was read as `--expect`, and refuses once the job file no longer has it. |
 | `destination` | `create` makes a destination and its repository, and `attach` one from a repository already at its location; `save`, `show` (with its file's `revision`) and `delete`; `sheet` prints the recovery sheet and `confirm` takes its password typed back; `jobs` lists the jobs the repository holds backups of; `locks` and `unlock` list and remove restic's locks; `s3-prepare`, `smb-prepare`, `rclone-prepare`, `rclone-folders`, `ssh-prepare` and `ssh-trust` set up a remote destination's credentials before it is created; `credentials` replaces an S3, SMB or rclone destination's once its repository opens with the new ones. |
 | `elsewhere` | Lists, marks or unmarks what is backed up by something other than urbk. |
 | `config` | `export` prints every job and destination as one document, with nothing from the secrets folder, naming each file it left out; `import` reads such a document, lists each job and destination as new, changed, unchanged or conflict, and writes the new and changed ones, or with `--dry-run` nothing. Nothing is written while anything conflicts. |
