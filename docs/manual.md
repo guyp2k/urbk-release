@@ -225,12 +225,16 @@ are problems:
   container, VM or stack restore moves the appdata, disk image or stack folder
   it replaces aside as `<name>.urbk-prev-<run>` rather than deleting it, and a
   replay sets aside the restored copy of a restore a shutdown cut short as
-  `<name>.urbk-orphan-<run>`. Below the notes, each copy still there is listed
-  by its path, with the item it was restored over and when. Discard the ones
-  you no longer need under Backups, [Previous Copies](#previous-copies); the
-  note goes once none is left. When urbk cannot read its list of them, the
-  note reads **Which copies urbk kept aside when a restore replaced them or a
-  replay undid a restore is unknown:** and the reason.
+  `<name>.urbk-orphan-<run>`. A stack's folder is kept in a folder named
+  `.urbk-prev`, so compose.manager does not list the copy as a stack; when a
+  replay cannot put it there, it stays beside the stack's folder, where
+  compose.manager may list it as a stack: do not start that one. Below the
+  notes, each copy still there is listed by its path, with the item it was
+  restored over and when. Discard the ones you no longer need under Backups,
+  [Previous Copies](#previous-copies); the note goes once none is left. When
+  urbk cannot read its list of them, the note reads **Which copies urbk kept
+  aside when a restore replaced them or a replay undid a restore is unknown:**
+  and the reason.
 - **The boot drive is exported over SMB, so urbk's repository passwords
   and keys on it can be read over the network; set its SMB Export to No
   under Main, Boot Device.** When Unraid says which security the export
@@ -375,11 +379,19 @@ page or urbk abort, this ends it at once.**), then stops it. Once Abort on any
 page, or urbk abort, has asked the run to stop, every page's Abort asks again
 (**Abort run ... again? It was already asked to stop, so this ends it at once,
 wherever it is. The next urbk command finishes or undoes what it left half
-done, or says why it cannot.**). Every step urbk takes that changes the server
-is written to its journal first, so the next urbk command starts again a
+done, or says why it cannot.**). A run asked once to stop while a VM shuts
+down for its backup, or is paused, waits for the VM, up to its Shutdown Wait,
+and starts it again before it ends. When the VM is not off by then, the array
+is stopping, or a second Abort ends the run at once, the next urbk command
+starts it instead, once it is off; one still paused, or that crashed, it
+leaves as it is and says so, and urbk replay starts it once you have shut it
+off. Every step urbk takes that changes the server is
+written to its journal first, so the next urbk command starts again a
 container or VM it had stopped for the backup, and puts back or finishes a
 restore cut short. What it cannot settle it leaves as it is, a container it
-had stopped still stopped, and says why; urbk replay tries again.
+had stopped still stopped, and says why; urbk replay tries again. When it says
+to stop a container that was made again since a restore was cut short, stop
+that one first: it may be using the files urbk would move.
 
 ### Jobs
 
@@ -975,7 +987,9 @@ For **OneDrive or Google Drive (rclone)**: on a computer with a browser, run
 `rclone config` and add a remote for the drive, signing in when asked, then
 run `rclone config show` with the remote's name and paste what it prints under **Rclone Config**.
 **Connect Drive** lists the drive's folders under **Folders On The Drive**;
-pick one, or a new folder and type its name in **Folder**. Google Drive needs
+pick one, or a new folder and type its name in **Folder**. When the folder in
+**Folder** is not on the drive, **Create** asks before it makes a new, empty
+repository there, so a typo does not start a second one. Google Drive needs
 your own OAuth client ID, and takes about 750 GB a day per account, so a
 first backup can take days. Cloud drives throttle heavy traffic, so they suit
 small items such as the boot drive, appdata and VM definitions rather than
@@ -1215,9 +1229,11 @@ Settings, Server Recovery, and list the jobs again.
 ![Locks: another server's lock, with the warning and the box to tick before Remove Locks](images/manual-destination-locks.png)
 
 A repository is locked while a task changes it. urbk removes a lock that a
-task on this server left when it stopped. It never removes a lock another
-server left by itself: you remove it here, or with the unlock step of a repair
-once the lock is 30 minutes old.
+task on this server left when it stopped. A lock that another server left
+stays until you remove it. You can do that here, however old the lock is. The
+unlock step of a repair removes it too, but only once it was not renewed for
+30 minutes; a task that still runs, and reaches the repository, renews its
+own.
 
 **Show Locks** lists each lock with the host and process that took it, when,
 its kind, and whether it is this server's. Removing a lock a running task
@@ -1354,7 +1370,10 @@ second:
 - **Use the Template's Tag**: if the container was removed, recreate it from
   its template's tag rather than the image recorded at backup time.
 - **Keep the Images It Runs Now**: restore onto the images running now when
-  they differ from those at backup time, rather than refusing.
+  they differ from those at backup time, or when what a service would have run
+  then is unknown, rather than refusing. A backup made by 2026.12.23b
+  or an older version says nothing of a service that had no container then, so
+  its image is not checked at all.
 
 Once a stack is restored, when its restored compose files differ from the
 ones its services were started with, or when a service that ran at backup time
@@ -1420,6 +1439,11 @@ it again.
   first), and a run whose liveness is unknown or whose journal cannot be
   read.
 
+For a removed container, the image is pulled first when it is not on this
+server, so when it cannot be had, nothing has been changed. A removed VM comes
+back with its autostart as it was; when its backup does not say, it is off, and
+the result says so.
+
 **A folder that is not on this server.** A container, stack or VM removed from
 this server may have kept its pieces in a folder that is gone. urbk makes that
 folder again when it was in a share's folder that is still on the same pool or
@@ -1453,6 +1477,8 @@ to change:
 - it has datasets or zvols under it, which the backup does not hold;
 - it was encrypted with a key of its own that urbk cannot read from a file now,
   or the dataset it goes in is not encrypted as it was at the backup;
+- ZFS on this server does not take one of its settings, such as a value that
+  only a newer ZFS knows; the refusal gives ZFS's own reason;
 - the pool has no room for a second copy.
 
 One refusal can come later: urbk never unmounts a dataset by force. When an
