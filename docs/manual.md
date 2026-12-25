@@ -70,7 +70,7 @@ Names in **bold** are what the page shows, word for word.
    - [Server Recovery](#server-recovery)
    - [Help](#help)
 8. [Recovering a Server](#8-recovering-a-server)
-   - [1. Install Unraid and urbk, and start the array](#1-install-unraid-and-urbk-and-start-the-array)
+   - [1. Install Unraid, set up its pools, then install urbk](#1-install-unraid-set-up-its-pools-then-install-urbk)
    - [2. Attach each destination](#2-attach-each-destination)
    - [3. Adopt the server ID](#3-adopt-the-server-id)
    - [4. Recover the jobs](#4-recover-the-jobs)
@@ -128,6 +128,9 @@ https://github.com/guyp2k/urbk-release/releases/latest/download/urbk.plg
 
 The address must start with `https://`, with nothing before it: Unraid
 reads anything else as a file name and fails with an XML parse error.
+
+urbk needs at least one pool, where it keeps its run history and logs. On a
+server with none the first install is refused and says so.
 
 The plugin file downloads urbk's package and checks it against the SHA-256
 the plugin file names; a package that does not match is refused and nothing
@@ -523,6 +526,10 @@ setting of its own, and otherwise opens as you last left it. Each row has:
   notification say it was forced off. Leave it unticked for a VM whose guest
   holds a database, unless a crash-consistent backup is better than none.
 
+A restore over a running VM waits as long as its **Shutdown Wait** too. It
+replaces the VM's disks, so it forces off one still running after that,
+whether the box is ticked or not.
+
 A guest that is slow to shut down usually says why in its own log; installing
 the QEMU guest agent in the VM gives it a cleaner way to be asked, and may
 spare it the shutdown.
@@ -714,7 +721,11 @@ runs next, such as *Runs next: Nov 16, 02:00 AM · Nov 17, 02:00 AM · Nov
 18, 02:00 AM.*, worked out by urbk itself by this server's clock and time
 zone, as it will fire, and shown, like every time on this page, in your
 browser's time zone. It changes a moment after you stop typing. A schedule urbk refuses
-shows urbk's reason in red instead, and an empty one shows nothing. Hover
+shows urbk's reason in red instead, and an empty one shows nothing. A
+schedule that never fires, such as `0 0 31 2 *`, is refused when you save, and
+so is one that sets both the day of the month and the day of the week, which
+Unraid never runs. A paused job may keep one, and is refused when you resume
+it. Hover
 over the field's name for what each of the five cron fields means, with
 examples.
 
@@ -801,6 +812,17 @@ own schedule: how many backups of each item, how far back, and a timeline
 whose dots name the rules that keep them.
 
 ![What These Keep: how many backups the keep rules hold, and a timeline](images/manual-keep-preview.png)
+
+urbk places each snapshot by its tags. One whose tags are missing or cannot
+be read, such as one changed by hand with restic, could belong to any backup
+its other tags fit: with its item known but not its run, every backup of that
+item; with its run known but not its item, every item's backup of that run;
+with neither, every backup of the job; with both, that one backup. The keep
+rules leave those backups alone and none of them ages out. The run warns of it
+and names up to five such snapshots, each with why. Look at one with `restic snapshots ID`. It may be a piece of a backup you
+still want, which cannot be restored whole without it. Once you are sure you
+do not need that backup, remove the snapshot with `restic forget ID`, and the
+next run applies the rules again.
 
 ### Confirming a job's size estimate
 
@@ -948,7 +970,9 @@ your destinations; picking one opens it in the editor beside the list, and
 Each type asks for where the repository is:
 
 - **Local Folder**: a folder picked from this server's storage, or typed
-  under **Repository**.
+  under **Repository**. A new one on Unraid's boot drive, or in urbk's own
+  folder in the system share, is refused. So is one reached by a link to a
+  share whose folder is on several disks: give the share's own path.
 - **SFTP Server**: **Host**, **Port**, **User** and **Path**. The host is a
   name or an IP address, IPv6 included, with or without brackets. An address
   with a zone, such as `fe80::1%eth0`, is not taken.
@@ -1368,7 +1392,8 @@ A container restore also offers two choices, and a stack restore only the
 second:
 
 - **Use the Template's Tag**: if the container was removed, recreate it from
-  its template's tag rather than the image recorded at backup time.
+  the image its template names, by tag or by digest, rather than the one
+  recorded at backup time.
 - **Keep the Images It Runs Now**: restore onto the images running now when
   they differ from those at backup time, or when what a service would have run
   then is unknown, rather than refusing. A backup made by 2026.12.23b
@@ -1549,7 +1574,18 @@ restore into a folder, **The files are in** and the folder, then any note,
 **The restore ended with these warnings.** with each warning, and **The
 restore left these out, each with why.** with each one. A restore that was
 killed, cut short by a restart, or could not write how it ended ends as
-**The restore ended as Died.**, in red, with why. What the restore kept beside the item is listed under
+**The restore ended as Died.**, in red, with why.
+
+A container is taken as started once it has stayed up for ten seconds, and one
+that ends before that is started twice more. When it still does not stay up,
+its live data is put back. No restore has a time limit: one that runs for days
+sends a notice each day with how far it is, and **Abort the Running Task** ends
+it. After you abort the restore of a running VM, look at the VM in Unraid's VMs
+tab: one that was asked to shut down and went down only later may still be off.
+The next urbk command starts it if it is off by then or goes down while that
+command waits for it; otherwise start it yourself.
+
+What the restore kept beside the item is listed under
 [Previous Copies](#previous-copies) until you discard it.
 
 When a task holds urbk's lock, Restore is greyed and the panel names the
@@ -1921,6 +1957,9 @@ and how long it took under **Duration**. A failure shows its error under the
 status, three lines with **More** when it is long, and a check or verify that
 found damage adds **What To Do About Damage**, which opens
 [When a check or verify finds damage](#when-a-check-or-verify-finds-damage).
+A backup that ended OK but warned of something says so in amber, counting the
+items that completed with warnings and the warnings of the run itself; its
+detail has them in full.
 A restore shows **Running** from when it holds urbk's lock until it ends. One
 whose process is gone while its record still says running, because it was
 killed, the server restarted, or it could not write how it ended (it said so
@@ -1985,6 +2024,8 @@ brought over. Under an item's status:
   - a repository the item's options name that stays out, and why;
   - a container's folder in the share whose own item no job holds, so it
     was read live;
+  - a VM's disk that is not in its backup, such as a drive passed through to
+    it, on every run;
   - a step that takes longer than the shortest gap between this server's
     scheduled tasks.
 
@@ -2084,8 +2125,11 @@ each destination and job in it before anything is written:
   location here is another, one whose location another destination here
   uses, one whose id holds a password a deleted destination kept, a job
   whose destination is in neither the file nor this server, a job that
-  adds a container a compose stack backs up, or a file or password on this
-  server that urbk cannot read.
+  adds a container a compose stack backs up, a job whose schedule or verify, or
+  a destination whose check or prune, never fires or sets both the day of the
+  month and the day of the week, unless the job is paused or either is stored
+  here just so, or a file or password on this server that urbk cannot read. When the server the file is from is gone,
+  correct such a schedule in the file.
 
 **Restore These** writes the new and changed ones and the file's settings.
 It stays greyed while anything conflicts, or when there is nothing to write.
@@ -2107,7 +2151,8 @@ of Recovering a Server, in chapter 8). Its jobs run once it is attached.
 What to keep for a lost server, and the five steps to recover it, as the
 section lists them:
 
-1. Install Unraid and urbk on the new server, and start its array.
+1. Install Unraid on the new server, set up its array and pools, start the
+   array, then install urbk, which needs a pool.
 2. In Destinations, add each destination at the location on its sheet and
    attach it with the sheet's password.
 3. Here, adopt the server ID from the sheet, before the new server runs any
@@ -2175,11 +2220,15 @@ other than the server (see Creating it, and the recovery sheet, in chapter
 
 Settings, **Server Recovery**, lists the five steps below.
 
-### 1. Install Unraid and urbk, and start the array
+### 1. Install Unraid, set up its pools, then install urbk
 
-Install Unraid on the new boot drive, install urbk (Installing, updating
-and removing, in chapter 1), and start the array,
-creating the array and pools first if the disks are new.
+With the same disks, read all of this step before the new boot drive's first
+boot, and do not start the array until every drive is back in its old slot.
+
+Install Unraid on the new boot drive and set up the array and pools, creating
+them if the disks are new. Once the array is started, install urbk (Installing,
+updating and removing, in chapter 1), whose first install is refused on a
+server with no pool.
 
 With the same disks, every drive must go back into its old slot before the
 array is first started: a data disk assigned to a parity slot is overwritten
