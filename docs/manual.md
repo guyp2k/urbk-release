@@ -1041,12 +1041,18 @@ Each type asks for where the repository is:
 Keys and passwords are kept in urbk's secrets folder on the boot drive,
 readable by root only on this server, and never shown again. urbk's own
 boot drive backups leave that folder out, but any other copy of the boot
-drive, such as Unraid's flash backup download, also carries them. A boot
-drive exported over SMB serves them to the network, and so does an export
-of Yes (hidden): set its SMB Export to No under Main, Boot Device. A Health
-note on the Dashboard warns while it is exported. Once a
-destination is made, its **Repository** is
-shown but cannot be changed: give a new repository its own destination.
+drive, such as Unraid's flash backup download, also carries them. The rest of
+the boot drive's configuration is in urbk's backup, the server's own secrets
+with it, such as its users' password hashes: whoever has the repository and its
+password can read them.
+
+A boot drive exported over SMB serves everything on it to the network, urbk's
+secrets folder included, and so does an export of Yes (hidden): set its SMB
+Export to No under Main, Boot Device. A Health note on the Dashboard warns
+while it is exported.
+
+Once a destination is made, its **Repository** is shown but cannot be
+changed: give a new repository its own destination.
 
 An **SFTP Server** needs two steps before the destination can be made:
 
@@ -1133,8 +1139,11 @@ was kept, so the repository can be opened without typing one.**
 A new destination's password exists only on this server until you keep it
 somewhere else. Under **Recovery Sheet**:
 
-1. **Download Recovery Sheet**. It holds the destination's location and
-   password, and this server's ID, which a replacement server adopts.
+1. **Download Recovery Sheet**. It holds the destination's location, its
+   Region when it names one, its password, and this server's ID, which a
+   replacement server adopts. It does not hold the credentials that reach a remote destination, such as an
+   S3 access key or an SMB user's password: keep those too, or be able to
+   make new ones.
 2. Keep it somewhere other than this server.
 3. Type its password back under **Password from the Recovery Sheet** and
    press **Confirm**.
@@ -2289,11 +2298,12 @@ everything in it except urbk's version, folders and settings.
 
 ## 8. Recovering a Server
 
-Everything a new server needs to restore a lost one's backups is on each
-destination's recovery sheet: the destination's location, its Region when it
-names one, its password and the lost server's ID. Keep every sheet somewhere
-other than the server (see Creating it, and the recovery sheet, in chapter
-4).
+Each destination's recovery sheet holds what opens a lost server's backups
+on a new one: the destination's location, its Region when it names one, its
+password and the lost server's ID. An S3, SMB, SFTP or rclone destination
+also needs its own credentials, which the sheet does not hold: step 2 below
+names them. Keep every sheet somewhere other than the server (see Creating it,
+and the recovery sheet, in chapter 4).
 
 Settings, **Server Recovery**, lists the five steps below.
 
