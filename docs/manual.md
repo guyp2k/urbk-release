@@ -212,6 +212,9 @@ are problems:
 - **No job runs on a schedule.**, or **Jobs that run only by hand: N.**
 - **Items in no job: N.** These are listed under Unprotected.
 - **Jobs whose last run did not finish OK: N.**, **Jobs never run: N.**
+- **Jobs whose last run finished OK with warnings, as for files it could not
+  read or a copy it did not make: N.** The Jobs list says which jobs, and the
+  run in Logs says what.
 - **Jobs whose last verify did not pass: N.**, **Jobs overdue for a verify:
   N.**
 - **Paused jobs, whose schedules do not run: N.** A paused job's verify is
@@ -325,7 +328,8 @@ or check those backups: it leaves Unprotected on your word alone.
 
 To mark several items at once, tick them, or tick a card's box beside its
 heading to tick every item the filter shows in that card, then press **Mark
-Selected Elsewhere… (N)**, where N is how many are ticked. One form names
+Selected Elsewhere… (N)**, where N is how many are ticked. When the filter
+hides some of them, the button says how many are not shown. One form names
 them all and takes one line for all of them. urbk marks them all or none:
 if any is refused, nothing is marked and the form says which and why. Ticks
 stay while the page refreshes, and while you change the filter.
@@ -490,9 +494,23 @@ leave them stopped rather than take it down: after `docker compose down` it is
 not listed, and a job that holds it fails it. A project with a container that
 has an Unraid template is not listed as a stack; its containers are items of
 their own. Nor is one with the name or folder of a compose.manager stack. One
-whose compose files urbk cannot read, as when a container manager started it
-from a path inside its own container, is listed and says so, but cannot be
+whose compose files urbk cannot read is listed and says so, but cannot be
 backed up.
+
+An app that runs in a container, such as Portainer, can keep a project's files
+in a folder inside that container, which is not on this server. Such a project
+is not listed as a stack either: its containers are items of their own, each
+with what to do to have them backed up as a stack.
+
+Once an item is backed up, urbk looks again at each container it started, at
+least 10 seconds after the start. One that no longer runs, or that Docker keeps
+restarting, fails the item, by name and with its exit code: its log says why it
+ended. The error says when the backup is **stored whole and can be restored**;
+only the app needs you then.
+
+A container or stack that ZFS or btrfs takes no snapshot of, as on a full pool,
+is read while it is stopped, so it is down for longer. Logs and the
+notification say why.
 
 A running VM keeps running through its backup when the QEMU guest agent in it
 answers, all its disks are on ZFS, and it has no TPM. Its guest writes out
@@ -791,6 +809,20 @@ write can still be opened. One that was cut short has a file named
 `INCOMPLETE-` and the item beside its folder, until the next run finishes it.
 The run's detail in Logs lists each plain copy with its folder.
 
+**When a file could not be read.** The backup goes on without it, and the file
+in the plain copy may then be the last one that opens. So urbk leaves the whole
+plain copy as it was, and the run is **Failed**, when bringing it up to date
+would delete or write over such a file. The error names what could not be read
+and up to three files in the plain copy, with how many more there are. For each
+one, do one of these, then run the job again:
+
+- open the file in the plain copy, and when it is whole, put it back into the
+  share from there;
+- delete it from the share, when you no longer need it.
+
+A backup names only so many of the files it could not read. When there were
+more, urbk cannot tell which files in the plain copy matter, and deletes none.
+
 Unticking it, taking an item out of the job or deleting the job leaves the
 files where they are. Delete the folder yourself when you no longer want it.
 
@@ -812,6 +844,14 @@ own schedule: how many backups of each item, how far back, and a timeline
 whose dots name the rules that keep them.
 
 ![What These Keep: how many backups the keep rules hold, and a timeline](images/manual-keep-preview.png)
+
+A backup can lack files that urbk could not read, as on a failing disk. The run
+is then **OK** with a warning, and the notification names each item with how
+many. While an item's newest backup lacks some, urbk also keeps its newest one
+that has none recorded, whatever the rules say, and the notification gives its
+date. A backup made by an urbk that did not count such files yet has none
+recorded, though it may lack some. Once a newer backup lacks none, the rules
+alone decide again.
 
 urbk places each snapshot by its tags. One whose tags are missing or cannot
 be read, such as one changed by hand with restic, could belong to any backup
@@ -941,6 +981,17 @@ Its Backups** deletes the job and every backup it made, on the destinations
 it is copied to as well: it first shows what
 would be deleted, then asks you to type the job's name under **Type the
 Job's Name to Confirm** before **Delete It and Its Backups** does anything.
+
+Two kinds of backup stay, and the form and the notification say so:
+
+- **On a destination the job used before.** urbk knows them from the records of
+  the job's runs, and names them. When there are no records, or when their
+  number or the job's backups show that some are gone, it says that there may
+  be others. A destination that was pointed at another repository is not among
+  them.
+- **Taken under another host name**, as before this server's state was rebuilt.
+  They are counted, or said to be unknown when they cannot be listed.
+
 Until that deletion ends, or while it waits its turn, the job's **Run Now**,
 **Save** and **Delete Job** are greyed out, and hovering over them says
 why.
@@ -1510,6 +1561,20 @@ One refusal can come later: urbk never unmounts a dataset by force. When an
 open terminal or another program still uses a file in it, the restore fails
 once its app is stopped, puts everything back as it was and starts the app
 again. Close what uses the dataset, then restore again.
+
+**When a folder or disk of the item is gone.** A container, stack or VM that is
+still here, but lost one of its folders or disks, is restored in place, and
+what is gone is made again where its backup had it. This works only while it is
+sure to be gone. The restore is refused, and says why, while:
+
+- a pool or array disk is not mounted, since what is missing may be on it:
+  mount it. A pool you no longer have is still in Unraid's settings: remove it
+  there;
+- a link that led to the folder is gone: make it again;
+- something else uses the same folder, or urbk cannot tell whether it does.
+
+Nothing is ever put on a pool or array disk that is not mounted, also when a
+folder of its name is there.
 
 When the pool itself is gone or not mounted, or the share has no folder on it,
 as after a server was rebuilt with other pools, the plan is refused, in red,
@@ -2121,15 +2186,27 @@ each destination and job in it before anything is written:
 - **New**: not on this server; it is added.
 - **Changed**: on this server with other settings; the file's replace them.
 - **Unchanged**: on this server as the file has it.
-- **Conflict**: it cannot be restored, with why: a destination whose
-  location here is another, one whose location another destination here
-  uses, one whose id holds a password a deleted destination kept, a job
-  whose destination is in neither the file nor this server, a job that
-  adds a container a compose stack backs up, a job whose schedule or verify, or
-  a destination whose check or prune, never fires or sets both the day of the
-  month and the day of the week, unless the job is paused or either is stored
-  here just so, or a file or password on this server that urbk cannot read. When the server the file is from is gone,
-  correct such a schedule in the file.
+- **Conflict**: it cannot be restored, with why.
+
+A destination conflicts when:
+
+- its location here is another one;
+- another destination here uses its location;
+- its id holds a password that a deleted destination kept.
+
+A job conflicts when:
+
+- its destination, or one its copies go to, is in neither the file nor this
+  server;
+- urbk cannot copy between its destination and one its copies go to;
+- it adds a container that a compose stack backs up.
+
+Either conflicts when a file or password it needs on this server cannot be
+read, or when one of its schedules (a job's schedule or verify, a
+destination's check or prune) never fires, or sets both the day of the month
+and the day of the week. Such a schedule is let through in a paused job, and
+in a job or destination that this server already has with the same settings.
+When the server the file is from is gone, correct the schedule in the file.
 
 **Restore These** writes the new and changed ones and the file's settings.
 It stays greyed while anything conflicts, or when there is nothing to write.
